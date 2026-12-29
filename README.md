@@ -9,8 +9,9 @@
 ## Features
 
 - **Usage limits**: 5-hour and weekly usage, with time left until each reset. The white marker shows how much of the window has passed; if the bar is ahead of it, you are using your limit faster than an even pace.
+- **Forecast**: at your average pace since the window started, when each limit will run out, or that you have enough until it resets. The dim part of the bar shows the projected usage at reset. This is an estimate, and it needs the first 5% of a window before it appears.
 - **Current work**: up to four Claude Code sessions with their state, current action, and plan progress
-- **Alerts**: on-screen notice when Claude needs you, when a job finishes, and when usage reaches 80% or 95%. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
+- **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
 - **Mascot**: its face follows the current state; tap it for a short summary
 - **Touch settings**: brightness, LED, screen flip, and usage refresh
 

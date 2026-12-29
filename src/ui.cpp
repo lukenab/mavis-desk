@@ -103,6 +103,22 @@ const char* stateName(JobState s) {
 }
 uint16_t stateColor(JobState s) { return s == JOB_WAITING ? AMBER : s == JOB_BUSY ? CORAL : GREEN; }
 uint16_t usageColor(int p) { return p >= 95 ? RED : p >= 80 ? AMBER : CORAL; }
+uint16_t ghostColor(int p) { return p >= 95 ? rgb(0x7F3A3A) : p >= 80 ? rgb(0x7D6432) : rgb(0x7A4A38); }
+
+// "14:17" nếu trong hôm nay, "T5 12g" nếu là ngày khác
+String etaText(int64_t eta) {
+  const int64_t local = eta + model.tz, today = ((int64_t)nowEpoch() + model.tz) / 86400;
+  const int sec = local % 86400;
+  char b[12];
+  if (local / 86400 == today) {
+    snprintf(b, sizeof(b), "%02d:%02d", sec / 3600, sec / 60 % 60);
+  } else {
+    const int wd = (local / 86400 + 4) % 7;  // 0 = Chủ nhật
+    if (wd) snprintf(b, sizeof(b), "T%d %dg", wd + 1, sec / 3600);
+    else snprintf(b, sizeof(b), "CN %dg", sec / 3600);
+  }
+  return b;
+}
 
 const Job* findDetail() {
   for (int i = 0; i < model.jobCount; i++)
@@ -185,6 +201,11 @@ void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_
   snprintf(b, sizeof(b), "%d%%", u.pct);
   put(g, f26, x + 10, Y + 22, TEXT, b);
   g.fillRoundRect(x + 10, Y + 59, BW, 8, 4, LINE);
+  const bool current = u.reset && now && u.reset > now;
+  if (current && u.eta >= 0) {  // phần mờ: nhịp này tới lúc làm mới thì dùng tới đâu
+    const int ghost = BW * constrain(u.projected, 0, 100) / 100;
+    if (ghost > 4) g.fillRoundRect(x + 10, Y + 59, ghost, 8, 4, ghostColor(u.pct));
+  }
   const int fill = BW * constrain(u.pct, 0, 100) / 100;
   if (fill > 0) g.fillRoundRect(x + 10, Y + 59, max(fill, 4), 8, min(4, max(fill, 4) / 2), usageColor(u.pct));
   if (!u.reset || !now) return;
@@ -192,6 +213,21 @@ void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_
     putRight(g, f12, x + CW - 10, Y + 7, GREEN, "vừa làm mới");
     return;
   }
+  const char* word = "đủ dùng";
+  uint16_t color = GREEN;
+  String eta;
+  if (u.pct >= 100) {
+    word = "đã hết";
+    color = RED;
+  } else if (u.eta < 0) {
+    word = "đang đo…";
+    color = DIM;
+  } else if (u.eta > 0) {
+    eta = "hết " + etaText(u.eta);
+    word = eta.c_str();
+    color = AMBER;
+  }
+  putRight(g, f12, x + CW - 10, Y + 32, color, word);
   const uint32_t left = u.reset - now;
   putRight(g, f12, x + CW - 10, Y + 7, DIM, ("còn " + span(left)).c_str());
   if (left < window) {  // vạch: thời gian của chu kỳ đã trôi tới đâu
@@ -202,9 +238,21 @@ void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_
 
 String speech() {
   if (!model.five.valid) return "Tui đang chờ số liệu hạn mức từ máy tính.";
-  char b[160];
+  char b[220];
   const int l5 = 100 - max(0, model.five.pct), lw = 100 - max(0, model.week.pct);
-  if (speechIdx % 2 == 0) {
+  if (speechIdx % 3 == 1) {
+    const bool five = model.five.eta > 0;
+    const Usage& u = five ? model.five : model.week;
+    if (u.pct >= 100)
+      snprintf(b, sizeof(b), "Hạn mức %s đã hết, cậu chờ làm mới nhé.", five ? "5 giờ" : "tuần");
+    else if (u.eta > 0 && u.reset > u.eta)
+      snprintf(b, sizeof(b), "Với nhịp này, %s là hết %s, sớm hơn giờ làm mới %s.", etaText(u.eta).c_str(),
+               five ? "khung 5 giờ" : "hạn mức tuần", span(u.reset - u.eta).c_str());
+    else if (model.five.eta < 0)
+      return "Tui chưa đủ số liệu để dự báo khung 5 giờ.";
+    else
+      return "Với nhịp này, cậu đủ dùng tới giờ làm mới.";
+  } else if (speechIdx % 3 == 2) {
     snprintf(b, sizeof(b), "Khung 5 giờ còn %d%%, tuần này còn %d%%.", l5, lw);
   } else {
     int busy = 0;
@@ -215,7 +263,7 @@ String speech() {
 }
 
 void drawHome(LGFX_Sprite& g, float t) {
-  header(g, "M.A.V.I.S.");
+  header(g, "Trợ lý Claude");
   const bool on = link_usb::online();
   const Job* j = model.jobCount ? &model.jobs[0] : nullptr;
   mascot(g, 54, 76, !on ? 3 : j ? j->state : JOB_IDLE, t);

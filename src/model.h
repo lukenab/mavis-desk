@@ -16,6 +16,8 @@ struct Usage {
   bool valid;
   int pct;         // -1 = không có số liệu
   uint32_t reset;  // epoch, 0 = không rõ
+  int64_t eta;     // dự báo lúc hết: epoch, 0 = đủ dùng, -1 = chưa đủ số liệu
+  int projected;   // dự báo % lúc làm mới
 };
 
 struct Notice {

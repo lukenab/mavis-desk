@@ -28,6 +28,7 @@ IDLE, BUSY, WAITING = 0, 1, 2
 MAX_SESSIONS = 4
 TAIL_BYTES = 8 * 1024 * 1024  # đủ dài để còn thấy danh sách bước của việc đang làm
 MIN_BUSY_FOR_DONE = 10  # giây; việc ngắn hơn thì không cần báo xong
+WINDOWS = {"five": 5 * 3600, "week": 7 * 86400}  # độ dài mỗi chu kỳ hạn mức, giây
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 
 
@@ -43,18 +44,18 @@ def clean(text, limit):
 # ---------------------------------------------------------------- hạn mức
 
 def parse_reset(text, now):
-    """'Dec 29, 3:30pm' | 'Dec 29, 11am' | '3:30pm' (giờ máy) -> epoch, hoặc 0."""
-    m = re.search(r"(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2})(?:,?\s+at|,)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)", text, re.I)
+    """'Dec 29, 3:30pm' | 'Jan 5, 2027, 11am' | '3:30pm' (giờ máy) -> epoch, hoặc 0."""
+    m = re.search(r"(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2})(?:,?\s+(\d{4}))?(?:,?\s+at|,)?\s+)?\b(\d{1,2})(?::(\d{2}))?\s*([ap]m)", text, re.I)
     if not m:
         return 0
-    mon, day, hour, minute, ap = m.groups()
+    mon, day, year, hour, minute, ap = m.groups()
     hour = int(hour) % 12 + (12 if ap.lower() == "pm" else 0)
     t = now.replace(hour=hour, minute=int(minute or 0), second=0, microsecond=0)
     if mon:
         if mon.lower() not in MONTHS:
             return 0
-        t = t.replace(month=1, day=1).replace(month=MONTHS[mon.lower()], day=int(day))
-        if t < now - timedelta(days=180):  # qua năm mới
+        t = t.replace(year=int(year or t.year), month=MONTHS[mon.lower()], day=int(day))
+        if not year and t < now - timedelta(days=180):  # qua năm mới
             t = t.replace(year=t.year + 1)
     elif t < now:
         t += timedelta(days=1)
@@ -71,6 +72,38 @@ def parse_usage(text, now=None):
             key = "five" if m[1].lower() == "session" else "week"
             out[key] = (min(100, round(float(m[2]))), parse_reset(m[3], now))
     return out
+
+
+def forecast(pct, reset, window, at):
+    """Kéo dài tốc độ trung bình từ đầu chu kỳ -> (lúc hết, % lúc làm mới).
+    Lúc hết: epoch; 0 = đủ dùng tới khi làm mới; -1 = chưa đủ số liệu."""
+    elapsed = at - (reset - window)
+    if pct < 0 or not reset or at >= reset or elapsed < window * 0.05:
+        return -1, 0
+    if pct >= 100:
+        return int(at), 100
+    if pct == 0:
+        return 0, 0
+    eta = at + (100 - pct) * elapsed / pct
+    if eta < reset:
+        return int(eta), 100
+    return 0, min(100, round(pct * window / elapsed))
+
+
+def span(sec):
+    """Giống span() trong src/ui.cpp: 1n20g, 1g30, 25p"""
+    m = int(sec) // 60
+    if m >= 1440:
+        return f"{m // 1440}n{m % 1440 // 60}g"
+    return f"{m // 60}g{m % 60:02}" if m >= 60 else f"{m}p"
+
+
+def eta_text(eta, at):
+    """Giống etaText() trong src/ui.cpp: 14:17 nếu trong ngày, T5 12g nếu ngày khác."""
+    t = datetime.fromtimestamp(eta)
+    if t.date() == datetime.fromtimestamp(at).date():
+        return f"{t:%H:%M}"
+    return f'{["T2", "T3", "T4", "T5", "T6", "T7", "CN"][t.weekday()]} {t.hour}g'
 
 
 class UsagePoller(threading.Thread):
@@ -310,7 +343,7 @@ class Notifier:
     """So trạng thái cũ và mới -> danh sách (loại, tiêu đề, nội dung). Loại: W chờ, D xong, L hạn mức."""
 
     def __init__(self):
-        self.prev, self.busy_since, self.level = {}, {}, {}
+        self.prev, self.busy_since, self.level, self.warned = {}, {}, {}, {}
 
     def sessions(self, items, now=None):
         now, notes = now or time.time(), []
@@ -326,8 +359,8 @@ class Notifier:
         self.prev = {s["id"]: s["state"] for s in items}
         return notes
 
-    def usage(self, u):
-        notes = []
+    def usage(self, u, now=None):
+        now, notes = now or time.time(), []
         for key, label in (("five", "5 giờ"), ("week", "tuần")):
             pct = u[key][0]
             level = 95 if pct >= 95 else 80 if pct >= 80 else 0
@@ -339,6 +372,14 @@ class Notifier:
                 notes.append(("D", f"Hạn mức {label} đã làm mới", f"Hiện dùng {pct}%."))
             if pct >= 0:
                 self.level[key] = level
+            # Dự báo hết sớm: mỗi chu kỳ báo một lần, bỏ qua khi còn quá sớm hoặc chỉ lệch chút ít
+            reset, window = u[key][1], WINDOWS[key]
+            eta, _ = forecast(pct, reset, window, now)
+            if (20 <= pct < 80 and eta > 0 and reset - eta >= window * 0.05
+                    and abs(reset - self.warned.get(key, 0)) > window / 2):
+                self.warned[key] = reset
+                notes.append(("L", f"Hạn mức {label} sẽ hết sớm", f"Với nhịp này, {eta_text(eta, now)} là hết, "
+                              f"sớm hơn giờ làm mới {span(reset - eta)}."))
         return notes
 
 
@@ -354,7 +395,8 @@ def frame(items, usage):
     msg = encode("T", int(now), tz)
     if usage.value:
         f, w = usage.value["five"], usage.value["week"]
-        msg += encode("U", f[0], f[1], w[0], w[1], int(now - usage.fetched))
+        msg += encode("U", f[0], f[1], w[0], w[1], int(now - usage.fetched),
+                      *forecast(*f, WINDOWS["five"], usage.fetched), *forecast(*w, WINDOWS["week"], usage.fetched))
     shown = items[:MAX_SESSIONS]
     msg += encode("B", len(shown), len(items))
     for i, s in enumerate(shown):
@@ -438,7 +480,7 @@ def main():
         notes += notifier.sessions(items)
         if usage.value and usage.fetched != seen:
             seen = usage.fetched
-            notes += notifier.usage(usage.value)
+            notes += notifier.usage(usage.value, usage.fetched)
         # Màn hình chỉ hiện tin cuối cùng nên tin "cần cậu" xếp cuối; chưa cắm board thì giữ lại 3 tin
         notes = sorted(notes, key=lambda n: n[0] == "W")[-3:]
         if board is None:

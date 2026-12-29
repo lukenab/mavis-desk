@@ -27,11 +27,46 @@ class Usage(unittest.TestCase):
         f = lambda s: cd.parse_reset(s, NOW)
         self.assertEqual(f("resets 12am"), int(datetime(2026, 12, 30, 0, 0).timestamp()))
         self.assertEqual(f("resets Jan 2, 9:05am"), int(datetime(2027, 1, 2, 9, 5).timestamp()))
+        self.assertEqual(f("resets Jan 5, 2027, 11am (Asia/Ho_Chi_Minh)"), int(datetime(2027, 1, 5, 11, 0).timestamp()))
+        self.assertEqual(f("resets Jan 5, 2027 at 11:30am"), int(datetime(2027, 1, 5, 11, 30).timestamp()))
         self.assertEqual(f("resets 12:30pm"), int(datetime(2026, 12, 29, 12, 30).timestamp()))
         self.assertEqual(f(""), 0)
 
     def test_missing(self):
         self.assertEqual(cd.parse_usage("hello")["five"], (-1, 0))
+
+
+class Forecast(unittest.TestCase):
+    H = 3600
+
+    def test_math(self):
+        f = lambda pct, elapsed, w=5 * 3600: cd.forecast(pct, 10**9 + w, w, 10**9 + elapsed)
+        self.assertEqual(f(50, 2 * self.H), (10**9 + 4 * self.H, 100))   # 25%/giờ -> hết sau 4 giờ
+        self.assertEqual(f(20, 2 * self.H), (0, 50))
+        self.assertEqual(f(40, 2 * self.H), (0, 100))                    # vừa khít
+        self.assertEqual(f(0, 2 * self.H), (0, 0))
+        self.assertEqual(f(5, 600), (-1, 0))                             # mới 10 phút
+        self.assertEqual(f(50, 5 * self.H), (-1, 0))                     # đã tới giờ làm mới
+        self.assertEqual(f(-1, self.H), (-1, 0))
+        self.assertEqual(cd.forecast(30, 0, 5 * self.H, 10**9), (-1, 0))
+        self.assertEqual(f(100, self.H), (10**9 + self.H, 100))
+        self.assertEqual(f(60, 3 * 86400, 7 * 86400), (10**9 + 5 * 86400, 100))
+
+    def test_text(self):
+        now = NOW.timestamp()
+        self.assertEqual(cd.eta_text(datetime(2026, 12, 29, 14, 17).timestamp(), now), "14:17")
+        self.assertEqual(cd.eta_text(datetime(2026, 12, 31, 12, 5).timestamp(), now), "T5 12g")
+        self.assertEqual(cd.eta_text(datetime(2027, 1, 3, 8, 0).timestamp(), now), "CN 8g")
+        self.assertEqual([cd.span(x) for x in (59, 1500, 5400, 158400)], ["0p", "25p", "1g30", "1n20g"])
+
+    def test_one_notice_per_window(self):
+        n, t, w = cd.Notifier(), 10**9, 5 * self.H
+        u = lambda pct, reset: {"five": (pct, reset), "week": (-1, 0)}
+        self.assertEqual(len(n.usage(u(62, t + w), t + 2 * self.H)), 1)
+        self.assertEqual(n.usage(u(66, t + w + 60), t + 2 * self.H + 120), [])
+        self.assertEqual(n.usage(u(10, t + 2 * w), t + w + 1200), [])          # chưa tới 20%
+        self.assertEqual(len(n.usage(u(62, t + 2 * w), t + w + 2 * self.H)), 1)
+        self.assertEqual(n.usage(u(41, t + 3 * w), t + 2 * w + 2 * self.H), [])  # chỉ lệch vài phút
 
 
 class Jobs(unittest.TestCase):
@@ -147,7 +182,7 @@ class FakeBoard:
 class Loop(unittest.TestCase):
     def test_main_loop(self):
         board, asked = FakeBoard(), []
-        usage = {"five": (85, 1), "week": (10, 1)}
+        usage = {"five": (85, 1), "week": (10, 1)}  # giờ làm mới đã qua -> không dự báo
         with mock.patch.object(cd, "find_board", side_effect=[None, board]), \
                 mock.patch.object(cd.time, "sleep"), \
                 mock.patch.object(cd.Sessions, "read", return_value=[]), \
@@ -157,7 +192,7 @@ class Loop(unittest.TestCase):
                 mock.patch("sys.argv", ["x"]):
             self.assertRaises(Stop, cd.main)
         self.assertEqual(asked, [1])
-        self.assertIn("\nU\t85\t1\t10\t1\t", board.sent[0])
+        self.assertRegex(board.sent[0], r"\nU\t85\t1\t10\t1\t\d+\t-1\t0\t-1\t0\n")
         self.assertIn("N\tL\tHạn mức 5 giờ: 85%", "".join(board.sent))
 
 

@@ -37,13 +37,15 @@ class S:
         s.rr(cx-22,cy+24,9,11,3,b); s.rr(cx+13,cy+24,9,11,3,b); s.rr(cx-40,cy+1+arm,12,9,4,b); s.rr(cx+28,cy+1+(arm if wait else -arm),12,9,4,b); s.rr(cx-32,cy-27,64,54,14,b)
         for q in(-1,1): s.rr(cx+q*14+(0 if wait else 3)-4,cy-12,8,16 if wait else 13,4,DARK)
         s.d.ellipse((cx-4,cy+10,cx+4,cy+18),fill=DARK) if wait else s.rr(cx-6,cy+11,12,3,1,DARK)
-    def card(s,x,l,p,left,frac):
-        s.rr(x,126,148,76,8,CARD); s.put(f12,x+10,133,DIM,l); s.put(f26,x+10,148,TEXT,f'{p}%'); s.rr(x+10,185,128,8,4,LINE)
-        s.rr(x+10,185,128*p//100,8,4,CORAL if p<80 else AMBER); s.R(f12,x+138,133,DIM,'còn '+left); mx=x+10+int(128*frac); s.d.rectangle((mx-1,181,mx,196),fill=TEXT)
+    def card(s,x,l,p,left,frac,txt,col,proj):
+        s.rr(x,126,148,76,8,CARD); s.put(f12,x+10,133,DIM,l); s.R(f12,x+138,133,DIM,'còn '+left)
+        s.put(f26,x+10,148,TEXT,f'{p}%'); s.R(f12,x+138,158,col,txt); s.rr(x+10,185,128,8,4,LINE)
+        s.rr(x+10,185,128*proj//100,8,4,'#7A4A38' if p<80 else '#7D6432'); s.rr(x+10,185,128*p//100,8,4,CORAL if p<80 else AMBER)
+        mx=x+10+int(128*frac); s.d.rectangle((mx-1,181,mx,196),fill=TEXT)
     def btn(s,x,y,w,t,on=0): s.rr(x,y,w,32,7,CORAL if on else LINE); s.C(f12,x+w//2,y+8,DARK if on else TEXT,t)
 def home(wait=0):
-    s=S(); s.head('M.A.V.I.S.'); s.mas(54,76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
-    s.wrap(f12,106,74,206,2,15,DIM,'Chạy lệnh: Chạy toàn bộ test của trang đăng nhập'); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',21,'4g29',.1); s.card(164,'Tuần',82,'6n23g',.6); s.nav(0); return s
+    s=S(); s.head('Trợ lý Claude'); s.mas(54,76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
+    s.wrap(f12,106,74,206,2,15,DIM,'Chạy lệnh: Chạy toàn bộ test của trang đăng nhập'); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
 a=home(); b=S(); b.head('Công việc (4)')
 for i,(n,t,ac,c) in enumerate([('Rà soát lỗi thanh toán của cửa hàng','15p','Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub',AMBER),('Thêm trang đăng nhập cho web','6p','Sửa LoginPage.tsx',CORAL),('Viết tài liệu API','1g05','Đã xong, chờ việc mới',GREEN),('Dọn dẹp cơ sở dữ liệu','2n3g','Đã xong, chờ việc mới',GREEN)]):
     y=34+i*43; b.rr(8,y,304,39,7,CARD); b.rr(8,y,5,39,2,c); b.put(f12,22,y+4,TEXT,n,278-len(t)*7); b.R(f12,304,y+4,DIM,t); b.put(f12,22,y+20,AMBER if c==AMBER else DIM,ac,282)

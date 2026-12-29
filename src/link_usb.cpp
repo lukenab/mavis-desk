@@ -37,9 +37,9 @@ void handle(char* s) {
     model.epoch = strtoul(f[1], nullptr, 10);
     model.tz = atol(f[2]);
     model.epochMs = millis();
-  } else if (!strcmp(f[0], "U") && n >= 6) {
-    model.five = {true, atoi(f[1]), (uint32_t)strtoul(f[2], nullptr, 10)};
-    model.week = {true, atoi(f[3]), (uint32_t)strtoul(f[4], nullptr, 10)};
+  } else if (!strcmp(f[0], "U") && n >= 10) {
+    model.five = {true, atoi(f[1]), (uint32_t)strtoul(f[2], nullptr, 10), atoll(f[6]), atoi(f[7])};
+    model.week = {true, atoi(f[3]), (uint32_t)strtoul(f[4], nullptr, 10), atoll(f[8]), atoi(f[9])};
     model.usageAge = strtoul(f[5], nullptr, 10);
     model.usageMs = millis();
   } else if (!strcmp(f[0], "B") && n >= 3) {
