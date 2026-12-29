@@ -4,12 +4,22 @@
 // Dữ liệu nhận từ cầu nối trên máy tính (bridge/mavis.py)
 enum JobState : uint8_t { JOB_IDLE = 0, JOB_BUSY = 1, JOB_WAITING = 2 };
 
+constexpr int MAX_AGENTS = 3;
+
+struct Agent {  // trợ lý phụ (sub agent)
+  uint32_t elapsed;
+  char name[200], activity[200];
+};
+
 struct Job {
   char id[12];
   JobState state;
   uint32_t elapsed;  // giây, tính tại thời điểm rxMs
   int step, total;
   char name[200], project[100], activity[350], model[24];
+  int agentCount;  // tổng số đang chạy, có thể nhiều hơn MAX_AGENTS
+  int agentShown;
+  Agent agents[MAX_AGENTS];
 };
 
 struct Usage {

@@ -63,6 +63,14 @@ void handle(char* s) {
     COPY(j.project, f[8]);
     COPY(j.activity, f[9]);
     COPY(j.model, f[10]);
+    j.agentCount = n >= 12 ? max(0, atoi(f[11])) : 0;
+  } else if (!strcmp(f[0], "A") && n >= 5) {
+    const int i = atoi(f[1]);
+    if (i < 0 || i >= MAX_JOBS || incoming[i].agentShown >= MAX_AGENTS) return;
+    Agent& a = incoming[i].agents[incoming[i].agentShown++];
+    a.elapsed = strtoul(f[2], nullptr, 10);
+    COPY(a.name, f[3]);
+    COPY(a.activity, f[4]);
   } else if (!strcmp(f[0], "E")) {
     memcpy(model.jobs, incoming, sizeof(incoming));
     model.jobCount = inCount;

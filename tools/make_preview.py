@@ -42,20 +42,29 @@ class S:
         s.put(f26,x+10,148,TEXT,f'{p}%'); s.R(f12,x+138,158,col,txt); s.rr(x+10,185,128,8,4,LINE)
         s.rr(x+10,185,128*proj//100,8,4,'#7A4A38' if p<80 else '#7D6432'); s.rr(x+10,185,128*p//100,8,4,CORAL if p<80 else AMBER)
         mx=x+10+int(128*frac); s.d.rectangle((mx-1,181,mx,196),fill=TEXT)
+    def agents(s,n):
+        if not n: return s.wrap(f12,106,74,206,2,15,DIM,'Chạy lệnh: Chạy toàn bộ test của trang đăng nhập')
+        s.put(f12,106,74,DIM,'Sửa LoginPage.tsx',206); s.put(f12,106,89,TEAL,f'+{n} trợ lý phụ đang chạy',206)
+        for k in range(n):
+            x,y=54-(n*22-6)//2+k*22,107-k%2; s.rr(x+3,y+10,3,5,1,TEAL); s.rr(x+10,y+10,3,5,1,TEAL); s.rr(x,y,16,12,4,TEAL); s.d.rectangle((x+4,y+3,x+5,y+6),fill=DARK); s.d.rectangle((x+10,y+3,x+11,y+6),fill=DARK)
     def tile(s,i,l):
         x,y=8+i%2*156,36+i//2*57; s.rr(x,y,148,52,8,CARD); s.put(f12,x+10,y+5,DIM,l,132); return x,y+22
     def step(s,i,l,v):
         x,y=s.tile(i,l); s.C(f12,x+74,y+5,TEXT,v)
         for bx,t in((x+8,'-'),(x+100,'+')): s.rr(bx,y,40,25,6,LINE); s.C(f15,bx+20,y+3,TEXT,t)
     def but(s,i,l,v,on=0): x,y=s.tile(i,l); s.rr(x+8,y,132,25,6,CORAL if on else LINE); s.C(f12,x+74,y+5,DARK if on else TEXT,v)
-def home(wait=0):
-    s=S(); s.head('Trợ lý Claude'); s.mas(54,76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
-    s.wrap(f12,106,74,206,2,15,DIM,'Chạy lệnh: Chạy toàn bộ test của trang đăng nhập'); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
-a=home(); b=S(); b.head('Công việc (4)')
+TEAL='#5DB7C9'
+def home(wait=0,n=0):
+    s=S(); s.head('Trợ lý Claude'); s.mas(54,67 if n else 76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
+    s.agents(n); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
+a=home(0,2); b=S(); b.head('Công việc (4)')
 for i,(n,t,ac,c) in enumerate([('Rà soát lỗi thanh toán của cửa hàng','15p','Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub',AMBER),('Thêm trang đăng nhập cho web','6p','Sửa LoginPage.tsx',CORAL),('Viết tài liệu API','1g05','Đã xong, chờ việc mới',GREEN),('Dọn dẹp cơ sở dữ liệu','2n3g','Đã xong, chờ việc mới',GREEN)]):
-    y=34+i*43; b.rr(8,y,304,39,7,CARD); b.rr(8,y,5,39,2,c); b.put(f12,22,y+4,TEXT,n,278-len(t)*7); b.R(f12,304,y+4,DIM,t); b.put(f12,22,y+20,AMBER if c==AMBER else DIM,ac,282)
+    y=34+i*43; b.rr(8,y,304,39,7,CARD); b.rr(8,y,5,39,2,c); b.put(f12,22,y+4,TEXT,n,278-len(t)*7); b.R(f12,304,y+4,DIM,t); b.put(f12,22,y+20,AMBER if c==AMBER else DIM,ac,240 if c==CORAL else 282); c==CORAL and b.R(f12,304,y+20,TEAL,'+2 phụ')
 b.nav(1)
-e=S(); e.head('< Quay lại'); e.put(f15,12,36,CORAL,'Đang làm việc'); e.R(f12,308,38,DIM,'6p'); e.wrap(f12,12,60,296,2,16,TEXT,'Rà soát lỗi thanh toán của cửa hàng cho nhóm'); e.put(f12,12,96,DIM,'demo-shop · Opus 5.6'); e.rr(8,116,304,62,8,CARD); e.wrap(f12,18,123,284,3,17,TEXT,'Chạy lệnh: Chạy toàn bộ test thanh toán rồi so kết quả với bản đang chạy trước khi sửa tiếp'); e.prog(12,187,296,4,5,CORAL); e.nav(1)
+e=S(); e.head('< Quay lại'); e.put(f15,12,36,CORAL,'Đang làm việc'); e.R(f12,308,38,DIM,'6p'); e.put(f12,12,58,TEXT,'Thêm trang đăng nhập cho web',296); e.put(f12,12,74,DIM,'Sửa LoginPage.tsx',296); e.rr(8,93,304,91,8,CARD)
+for i,(n,ac,t) in enumerate([('Tìm chỗ xử lý phiên đăng nhập','Đọc session.ts','2p'),('Viết test cho LoginPage','Chạy lệnh: Chạy test đăng nhập','0p')]):
+    y=96+i*29; e.rr(16,y+4,3,21,1,TEAL); e.put(f12,26,y,TEXT,n,250); e.R(f12,304,y,DIM,t); e.put(f12,26,y+14,DIM,ac,278)
+e.prog(12,187,296,4,5,CORAL); e.nav(1)
 c=S(); c.head('Cài đặt'); c.step(0,'Độ sáng','78%'); c.step(1,'Âm lượng','60%'); c.but(2,'Đèn báo','Bật',1); c.but(3,'Im lúc 22g-7g','Bật',1); c.but(4,'Hướng màn hình','Lật ngược'); c.but(5,'Hạn mức: 1p trước','Cập nhật'); c.nav(2)
 d=home(1); d.rr(12,48,296,122,10,BG); d.rr(13,49,294,120,10,CARD,AMBER); d.put(f15,26,60,AMBER,'Claude cần cậu'); d.wrap(f12,26,86,268,3,17,TEXT,'Rà soát lỗi thanh toán: Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub'); d.R(f12,296,146,DIM,'Chạm để đóng')
 L=[a,b,e,d,c,home(1)]; o=Image.new('RGB',(2*3*328+8,2*2*248+8),'#6b7280')

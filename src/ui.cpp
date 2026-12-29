@@ -13,7 +13,7 @@ constexpr uint16_t rgb(uint32_t c) {
 }
 constexpr uint16_t BG = rgb(0x12151A), CARD = rgb(0x1F242C), LINE = rgb(0x39414D), TEXT = rgb(0xF2EFE8),
                    DIM = rgb(0x9AA3AF), CORAL = rgb(0xE07B56), GREEN = rgb(0x6CC49A), AMBER = rgb(0xF2B84B),
-                   RED = rgb(0xF0635A), DARK = rgb(0x23130D);
+                   RED = rgb(0xF0635A), TEAL = rgb(0x5DB7C9), DARK = rgb(0x23130D);
 constexpr int W = 320, NAV_Y = 210;
 
 struct Font {
@@ -97,7 +97,7 @@ String span(uint32_t sec) {
   else snprintf(b, sizeof(b), "%up", (unsigned)m);
   return b;
 }
-uint32_t elapsed(const Job& j) { return j.elapsed + (millis() - model.rxMs) / 1000; }
+uint32_t elapsed(uint32_t atRx) { return atRx + (millis() - model.rxMs) / 1000; }
 
 const char* stateName(JobState s) {
   return s == JOB_WAITING ? "Cần cậu xem" : s == JOB_BUSY ? "Đang làm việc" : "Đang rảnh";
@@ -188,6 +188,20 @@ void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t) {  // mood: JobSt
   else if (mood != 3) g.fillRoundRect(cx - 6, cy + 11, 12, 3, 1, DARK);
 }
 
+// Trợ lý phụ: bản nhỏ của linh vật, nhún lệch nhịp nhau
+void miniMascots(LGFX_Sprite& g, int cx, int y, int count, float t) {
+  const int n = min(count, MAX_AGENTS);
+  int x = cx - (n * 22 - 6) / 2;
+  for (int i = 0; i < n; i++, x += 22) {
+    const int by = y + (int)roundf(sinf(t * 6.f + i * 2.f) * 1.5f);
+    g.fillRoundRect(x + 3, by + 10, 3, 5, 1, TEAL);
+    g.fillRoundRect(x + 10, by + 10, 3, 5, 1, TEAL);
+    g.fillRoundRect(x, by, 16, 12, 4, TEAL);
+    g.fillRect(x + 4, by + 3, 2, 4, DARK);
+    g.fillRect(x + 10, by + 3, 2, 4, DARK);
+  }
+}
+
 void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_t window) {
   constexpr int Y = 126, CW = 148, H = 76, BW = CW - 20;
   g.fillRoundRect(x, Y, CW, H, 8, CARD);
@@ -267,7 +281,9 @@ void drawHome(LGFX_Sprite& g, float t) {
   header(g, "Trợ lý Claude");
   const bool on = link_usb::online();
   const Job* j = model.jobCount ? &model.jobs[0] : nullptr;
-  mascot(g, 54, 76, !on ? 3 : j ? j->state : JOB_IDLE, t);
+  const int agents = on && j ? j->agentCount : 0;
+  if (agents) miniMascots(g, 54, 107, agents, t);
+  mascot(g, 54, agents ? 67 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t);
   constexpr int X = 106, TW = 206;
   if (speechMs && millis() - speechMs < 5000) {
     g.fillRoundRect(X - 6, 40, TW + 10, 72, 8, CARD);
@@ -282,7 +298,14 @@ void drawHome(LGFX_Sprite& g, float t) {
   } else {
     put(g, f15, X, 36, stateColor(j->state), stateName(j->state), TW);
     put(g, f12, X, 57, TEXT, j->name, TW);
-    wrap(g, f12, X, 74, TW, 2, 15, DIM, j->activity);
+    if (agents) {
+      char b[48];
+      snprintf(b, sizeof(b), "+%d trợ lý phụ đang chạy", agents);
+      put(g, f12, X, 74, DIM, j->activity, TW);
+      put(g, f12, X, 89, TEAL, b, TW);
+    } else {
+      wrap(g, f12, X, 74, TW, 2, 15, DIM, j->activity);
+    }
     progress(g, X, 106, TW, *j);
   }
   usageCard(g, 8, "5 giờ", model.five, 5 * 3600);
@@ -297,7 +320,23 @@ void drawJobs(LGFX_Sprite& g) {
     if (j) {
       header(g, "< Quay lại");
       put(g, f15, 12, 36, stateColor(j->state), stateName(j->state));
-      putRight(g, f12, 308, 38, DIM, span(elapsed(*j)).c_str());
+      putRight(g, f12, 308, 38, DIM, span(elapsed(j->elapsed)).c_str());
+      if (j->agentShown) {
+        put(g, f12, 12, 58, TEXT, j->name, 296);
+        put(g, f12, 12, 74, DIM, j->activity, 296);
+        g.fillRoundRect(8, 93, 304, 91, 8, CARD);
+        for (int i = 0; i < j->agentShown; i++) {
+          const Agent& a = j->agents[i];
+          const int y = 96 + i * 29;
+          const String tm = span(elapsed(a.elapsed));
+          g.fillRoundRect(16, y + 4, 3, 21, 1, TEAL);
+          put(g, f12, 26, y, TEXT, a.name, 270 - (int)tm.length() * f12.adv);
+          putRight(g, f12, 304, y, DIM, tm.c_str());
+          put(g, f12, 26, y + 14, DIM, a.activity, 278);
+        }
+        progress(g, 12, 187, 296, *j);
+        return;
+      }
       wrap(g, f12, 12, 60, 296, 2, 16, TEXT, j->name);
       put(g, f12, 12, 96, DIM, (String(j->project) + (j->model[0] ? " · " : "") + j->model).c_str(), 296);
       g.fillRoundRect(8, 116, 304, 62, 8, CARD);
@@ -319,10 +358,17 @@ void drawJobs(LGFX_Sprite& g) {
     const int y = ROW_Y + i * ROW_H;
     g.fillRoundRect(8, y, 304, ROW_H - 4, 7, CARD);
     g.fillRoundRect(8, y, 5, ROW_H - 4, 2, stateColor(j.state));
-    const String tm = span(elapsed(j));
+    const String tm = span(elapsed(j.elapsed));
     put(g, f12, 22, y + 4, TEXT, j.name, 278 - (int)tm.length() * f12.adv);
     putRight(g, f12, 304, y + 4, DIM, tm.c_str());
-    put(g, f12, 22, y + 20, j.state == JOB_WAITING ? AMBER : DIM, j.activity, 282);
+    int room = 282;
+    if (j.agentCount) {
+      char b[16];
+      snprintf(b, sizeof(b), "+%d phụ", j.agentCount);
+      putRight(g, f12, 304, y + 20, TEAL, b);
+      room -= (glyphs(b) + 1) * f12.adv;
+    }
+    put(g, f12, 22, y + 20, j.state == JOB_WAITING ? AMBER : DIM, j.activity, room);
   }
 }
 

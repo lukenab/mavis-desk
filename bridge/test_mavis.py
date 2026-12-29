@@ -111,6 +111,40 @@ class Jobs(unittest.TestCase):
         self.session(status="idle")
         self.assertEqual(s.read()[0]["state"], cd.IDLE)
 
+    def agent(self, name, events, meta=None, age=0):
+        d = self.root / "projects/p/abcdefgh-1/subagents"
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"agent-{name}.jsonl"
+        f.write_text("".join(json.dumps({"isSidechain": True, **e}) + "\n" for e in events), encoding="utf-8")
+        m = d / f"agent-{name}.meta.json"
+        m.write_text(json.dumps({"agentType": "Explore", "description": "Việc " + name, **(meta or {})}), encoding="utf-8")
+        t = time.time() - age
+        os.utime(f, (t, t))
+        return f, m
+
+    def test_agents(self):
+        read = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "1", "name": "Read", "input": {"file_path": "a.py"}}]}}
+        end = {"type": "user", "toolEndsTurn": True, "message": {"content": [{"type": "tool_result", "tool_use_id": "1"}]}}
+        self.session(status="idle")
+        s = cd.Sessions(self.root)
+        self.assertEqual((s.read()[0]["state"], s.read()[0]["agents"]), (cd.IDLE, []))
+        f, m = self.agent("a", [read])
+        self.agent("xong", [read, end])
+        self.agent("co-finished", [read], {"finished": True})
+        self.agent("treo", [read], age=cd.AGENT_SILENT + 60)
+        r = s.read()[0]
+        self.assertEqual([(a["name"], a["activity"]) for a in r["agents"]], [("Việc a", "Đọc a.py")])
+        self.assertEqual((r["state"], r["activity"]), (cd.BUSY, "Chờ trợ lý phụ làm xong"))
+        usage = type("U", (), {"value": None, "fetched": 0})
+        self.assertRegex(cd.frame([r], usage), r"\t1\nA\t0\t\d+\tViệc a\tĐọc a\.py\nE\n")
+        with open(f, "a", encoding="utf-8") as h:
+            h.write(json.dumps({"isSidechain": True, **end}) + "\n")
+        self.assertEqual(s.read()[0]["state"], cd.IDLE)
+        with open(f, "a", encoding="utf-8") as h:  # được gọi lại
+            h.write(json.dumps({"isSidechain": True, **read}) + "\n")
+        self.assertEqual(len(s.read()[0]["agents"]), 1)
+
     def test_skips(self):
         for kw in ({"entrypoint": "sdk-cli"}, {"pid": 99999999}, {"kind": "bg"}):
             self.session(**kw)
@@ -154,7 +188,8 @@ class Wire(unittest.TestCase):
         self.assertEqual(len(cd.clean("x" * 200, 110)), 110)
 
     def test_line_fits_firmware_buffer(self):
-        s = dict(id="abcdefgh", state=1, elapsed=9, step=1, total=2, since=0, model="Opus 5.6")
+        s = dict(id="abcdefgh", state=1, elapsed=9, step=1, total=2, since=0, model="Opus 5.6",
+                 agents=[dict(name="ệ" * 300, activity="ệ" * 300, elapsed=5)] * 9)
         s.update({k: "ệ" * 300 for k in ("name", "project", "activity")})
         usage = type("U", (), {"value": None, "fetched": 0})
         self.assertLess(max(len(x.encode()) for x in cd.frame([s] * 9, usage).splitlines()), 1024)

@@ -26,6 +26,8 @@ import psutil
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 IDLE, BUSY, WAITING = 0, 1, 2
 MAX_SESSIONS = 4
+MAX_AGENTS = 3      # số trợ lý phụ hiện chi tiết cho mỗi phiên
+AGENT_SILENT = 600  # giây; trợ lý phụ im lâu hơn thế coi như đã dừng (bị tắt ngang)
 TAIL_BYTES = 8 * 1024 * 1024  # đủ dài để còn thấy danh sách bước của việc đang làm
 MIN_BUSY_FOR_DONE = 10  # giây; việc ngắn hơn thì không cần báo xong
 WINDOWS = {"five": 5 * 3600, "week": 7 * 86400}  # độ dài mỗi chu kỳ hạn mức, giây
@@ -199,8 +201,8 @@ def pretty_model(m):
 class Transcript:
     """Đọc dần phần đuôi nhật ký (file có thể gần 100 MB)."""
 
-    def __init__(self, path):
-        self.path, self.buf = path, b""
+    def __init__(self, path, sidechain=False):
+        self.path, self.buf, self.sidechain, self.ended = path, b"", sidechain, False
         self.pos = max(0, path.stat().st_size - TAIL_BYTES)
         self.skip_first = self.pos > 0
         self.activity, self.model, self.plan, self.pending = "", "", [], {}
@@ -225,9 +227,10 @@ class Transcript:
                 continue
 
     def feed(self, e):
-        if e.get("isSidechain") or e.get("type") not in ("assistant", "user"):
+        if bool(e.get("isSidechain")) != self.sidechain or e.get("type") not in ("assistant", "user"):
             return
         msg = e.get("message") or {}
+        self.ended = bool(e.get("toolEndsTurn")) or msg.get("stop_reason") == "end_turn"
         content = msg.get("content")
         if e["type"] == "user":
             if isinstance(content, list) and any(c.get("type") == "tool_result" for c in content):
@@ -289,9 +292,47 @@ class Transcript:
         return any(n in ("AskUserQuestion", "ExitPlanMode") for n in self.pending.values())
 
 
+class Agents:
+    """Trợ lý phụ của một phiên: <phiên>/subagents/agent-*.jsonl và .meta.json đi kèm."""
+
+    def __init__(self, folder):
+        self.folder, self.logs = folder, {}
+
+    def running(self, now):
+        out, keep = [], {}
+        for f in self.folder.rglob("agent-*.jsonl"):
+            try:
+                st = f.stat()
+                if now - st.st_mtime > AGENT_SILENT:
+                    continue
+                log = keep[f] = self.logs.get(f) or Transcript(f, sidechain=True)
+                log.poll()
+                meta_file = f.with_name(f.stem + ".meta.json")
+                meta, meta_time = {}, 0
+                if meta_file.exists():
+                    meta, meta_time = json.loads(meta_file.read_text(encoding="utf-8")), meta_file.stat().st_mtime
+            except (OSError, ValueError):
+                continue  # đang được ghi dở, lần sau đọc lại
+            # Trợ lý phụ có thể được gọi lại sau khi xong, nên cờ finished cũ hơn nhật ký thì không tính
+            if log.ended or (meta.get("finished") and meta_time >= st.st_mtime - 5):
+                continue
+            out.append(dict(name=meta.get("description") or meta.get("agentType") or "Trợ lý phụ",
+                            activity=log.activity or "Đang bắt đầu", start=st.st_ctime,
+                            elapsed=max(0, int(now - st.st_ctime))))
+        self.logs = keep
+        return sorted(out, key=lambda a: a["start"])
+
+
 class Sessions:
     def __init__(self, root=CLAUDE_DIR):
-        self.root, self.logs = root, {}
+        self.root, self.logs, self.agents = root, {}, {}
+
+    def running_agents(self, sid, log, now):
+        if not log:
+            return []
+        if sid not in self.agents:
+            self.agents[sid] = Agents(log.path.with_suffix("") / "subagents")
+        return self.agents[sid].running(now)
 
     def transcript(self, sid):
         if sid not in self.logs:
@@ -322,17 +363,23 @@ class Sessions:
             state = BUSY if status == "busy" else IDLE
             if status == "waiting" or d.get("waitingFor") or (state == BUSY and log and log.asking):
                 state = WAITING
+            agents = self.running_agents(sid, log, now)
+            if agents and state == IDLE:
+                state = BUSY  # phiên chính ngồi chờ, trợ lý phụ vẫn chạy nền
             since = (d.get("promptedAt") if state != IDLE else None) or d.get("statusUpdatedAt") or now * 1000
             project = re.split(r"[\\/]", (d.get("cwd") or "").rstrip("\\/"))[-1]
             step, total = log.step if log else (0, 0)
             activity = (log.activity if log else "") if state != IDLE else "Đã xong, chờ việc mới"
+            if agents and status == "idle":
+                activity = "Chờ trợ lý phụ làm xong"
             if state == WAITING and not (log and log.asking):
                 activity = "Chờ cậu cho phép: " + activity
             out.append(dict(id=sid[:8], state=state, elapsed=max(0, int(now - since / 1000)), since=since,
                             step=step, total=total, name=d.get("name") or project, project=project,
-                            activity=activity, model=log.model if log else ""))
+                            activity=activity, model=log.model if log else "", agents=agents))
         live = {s["id"] for s in out}
         self.logs = {k: v for k, v in self.logs.items() if k[:8] in live}
+        self.agents = {k: v for k, v in self.agents.items() if k[:8] in live}
         out.sort(key=lambda s: ({WAITING: 0, BUSY: 1, IDLE: 2}[s["state"]], -s["since"]))
         return out
 
@@ -401,7 +448,9 @@ def frame(items, usage):
     msg += encode("B", len(shown), len(items))
     for i, s in enumerate(shown):
         msg += encode("S", i, s["id"], s["state"], s["elapsed"], s["step"], s["total"], clean(s["name"], 60),
-                      clean(s["project"], 30), clean(s["activity"], 110), clean(s["model"], 16))
+                      clean(s["project"], 30), clean(s["activity"], 110), clean(s["model"], 16), len(s["agents"]))
+        for a in s["agents"][:MAX_AGENTS]:
+            msg += encode("A", i, a["elapsed"], clean(a["name"], 60), clean(a["activity"], 60))
     return msg + encode("E")
 
 
