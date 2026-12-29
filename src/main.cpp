@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include "audio.h"
 #include "config.h"
 #include "display.h"
 #include "model.h"
@@ -16,6 +17,8 @@ static void applySettings() {
   prefs.putUChar("bright", ui::settings.bright);
   prefs.putUChar("rot", ui::settings.rotation);
   prefs.putBool("led", ui::settings.led);
+  prefs.putUChar("vol", ui::settings.volume);
+  prefs.putBool("night", ui::settings.night);
 }
 
 static void fatal(const char* msg) {
@@ -81,6 +84,20 @@ static void updateLed(float t) {
   prev = now;
 }
 
+// Mỗi thông báo mới kêu một lần; dòng SOUND/MUTED để kiểm tra qua USB, cầu nối bỏ qua
+static void playNotice() {
+  if (!model.notice.fresh) return;
+  model.notice.fresh = false;
+  const char k = model.notice.kind;
+  const audio::Sound s = k == 'W' ? audio::SND_WAITING : k == 'D' ? audio::SND_DONE : audio::SND_LIMIT;
+  if (ui::quietNow() || !ui::settings.volume || !audio::ready()) {
+    Serial.print("MUTED\n");
+    return;
+  }
+  audio::play(s, ui::settings.volume);
+  Serial.printf("SOUND %d\n", (int)s);
+}
+
 void setup() {
   link_usb::init();
   pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
@@ -97,6 +114,8 @@ void setup() {
   ui::settings.bright = max<uint8_t>(15, prefs.getUChar("bright", BACKLIGHT_LEVEL));
   ui::settings.rotation = prefs.getUChar("rot", DEFAULT_ROTATION) == 3 ? 3 : 1;
   ui::settings.led = prefs.getBool("led", true);
+  ui::settings.volume = min<uint8_t>(100, prefs.getUChar("vol", DEFAULT_VOLUME));
+  ui::settings.night = prefs.getBool("night", true);
   lcd.setRotation(ui::settings.rotation);
   lcd.fillScreen(0);
   lcd.setBrightness(ui::settings.bright);
@@ -104,6 +123,7 @@ void setup() {
   canvas.setColorDepth(16);
   canvas.setPsram(true);
   if (!canvas.createSprite(320, 240)) fatal("Khong tao duoc khung hinh");
+  audio::init();
   ui::init(applySettings);
 }
 
@@ -111,6 +131,7 @@ void loop() {
   const uint32_t start = millis();
   const float t = start / 1000.f;
   link_usb::poll();
+  playNotice();
   pollTouch();
   pollButton();
   ui::draw(canvas, t);

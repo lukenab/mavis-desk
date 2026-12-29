@@ -1,0 +1,123 @@
+#include "audio.h"
+
+#include <driver/i2s.h>
+
+#include "display.h"
+
+// Trình tự thanh ghi ES8311 theo driver của Espressif (chế độ slave, MCLK = 256 * 16 kHz)
+namespace audio {
+namespace {
+constexpr int RATE = 16000, ADDR = 0x18, I2C_PORT = 0;
+constexpr float PEAK = 0.5f;  // giới hạn biên độ để không quá sức loa nhỏ
+constexpr i2s_port_t PORT = I2S_NUM_0;
+
+struct Note {
+  uint16_t hz, ms;  // hz 0 = lặng
+};
+const Note WAITING[] = {{880, 130}, {1175, 220}, {0, 120}, {880, 130}, {1175, 320}};
+const Note DONE[] = {{784, 100}, {988, 100}, {1319, 380}};
+const Note CLICK[] = {{988, 140}};
+const Note LIMIT[] = {{659, 220}, {523, 420}};
+
+struct Request {
+  Sound sound;
+  uint8_t volume;
+};
+QueueHandle_t queue = nullptr;
+
+bool wr(uint8_t reg, uint8_t val) { return lgfx::i2c::writeRegister8(I2C_PORT, ADDR, reg, val).has_value(); }
+int rd(uint8_t reg) {
+  auto r = lgfx::i2c::readRegister8(I2C_PORT, ADDR, reg);
+  return r.has_value() ? r.value() : -1;
+}
+
+bool initCodec() {
+  if (rd(0xFD) != 0x83 || rd(0xFE) != 0x11) return false;  // mã chip ES8311
+  static const uint8_t seq[][2] = {
+      {0x01, 0x30}, {0x02, 0x00}, {0x03, 0x10}, {0x16, 0x24}, {0x04, 0x10}, {0x05, 0x00}, {0x0B, 0x00},
+      {0x0C, 0x00}, {0x10, 0x1F}, {0x11, 0x7F}, {0x00, 0x80}, {0x01, 0x3F},                // slave, clock từ MCLK
+      {0x07, 0x00}, {0x08, 0xFF}, {0x06, 0x03}, {0x13, 0x10}, {0x1B, 0x0A}, {0x1C, 0x6A},  // chia clock
+      {0x09, 0x0C}, {0x0A, 0x4C},                                                          // I2S 16 bit, tắt đường thu
+      {0x17, 0x00}, {0x0E, 0x02}, {0x12, 0x00}, {0x14, 0x1A}, {0x0D, 0x01}, {0x15, 0x40},
+      {0x37, 0x48}, {0x45, 0x00}, {0x31, 0x00}, {0x32, 0xBF},  // bật DAC, 0 dB
+  };
+  for (auto& r : seq)
+    if (!wr(r[0], r[1])) return false;
+  return true;
+}
+
+bool initI2s() {
+  i2s_config_t c = {};
+  c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);
+  c.sample_rate = RATE;
+  c.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
+  c.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
+  c.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  c.dma_buf_count = 4;
+  c.dma_buf_len = 256;
+  c.tx_desc_auto_clear = true;
+  c.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+  if (i2s_driver_install(PORT, &c, 0, nullptr) != ESP_OK) return false;
+  i2s_pin_config_t p = {PIN_I2S_MCLK, PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT, I2S_PIN_NO_CHANGE};
+  return i2s_set_pin(PORT, &p) == ESP_OK;
+}
+
+// Tiếng chuông: sin + hoạ âm bậc 2, tắt dần
+void tone(uint16_t hz, uint16_t ms, float amp) {
+  int16_t buf[256];  // 128 mẫu stereo
+  const int total = RATE * ms / 1000;
+  const float step = 2 * PI * hz / RATE;
+  for (int i = 0; i < total;) {
+    const int n = min(128, total - i);
+    for (int k = 0; k < n; k++, i++) {
+      float v = 0;
+      if (hz) {
+        const float env = min(1.f, i / 80.f) * min(1.f, (total - i) / 160.f) * expf(-3.f * i / total);
+        v = (0.8f * sinf(step * i) + 0.2f * sinf(2 * step * i)) * env * amp;
+      }
+      buf[k * 2] = buf[k * 2 + 1] = (int16_t)(v * 32767);
+    }
+    size_t written;
+    i2s_write(PORT, buf, n * 4, &written, portMAX_DELAY);
+  }
+}
+
+template <size_t N>
+void melody(const Note (&notes)[N], float amp) {
+  for (const Note& n : notes) tone(n.hz, n.ms, amp);
+}
+
+void task(void*) {
+  Request r;
+  while (true) {
+    xQueueReceive(queue, &r, portMAX_DELAY);
+    const float v = min<int>(r.volume, 100) / 100.f, amp = PEAK * v * v;  // tai nghe theo thang log
+    digitalWrite(PIN_AUDIO_EN, LOW);  // bật ampli, chờ ổn định để không "bụp"
+    tone(0, 60, 0);
+    if (r.sound == SND_WAITING) melody(WAITING, amp);
+    else if (r.sound == SND_DONE) melody(DONE, amp);
+    else if (r.sound == SND_LIMIT) melody(LIMIT, amp);
+    else melody(CLICK, amp);
+    tone(0, 90, 0);  // đẩy hết bộ đệm DMA (64 ms) rồi mới tắt
+    digitalWrite(PIN_AUDIO_EN, HIGH);
+  }
+}
+}  // namespace
+
+bool init() {
+  pinMode(PIN_AUDIO_EN, OUTPUT);
+  digitalWrite(PIN_AUDIO_EN, HIGH);  // ampli bật ở mức thấp
+  if (!initI2s() || !initCodec()) return false;
+  queue = xQueueCreate(2, sizeof(Request));
+  if (queue && xTaskCreatePinnedToCore(task, "audio", 4096, nullptr, 5, nullptr, 0) != pdPASS) queue = nullptr;
+  return queue;
+}
+
+bool ready() { return queue; }
+
+void play(Sound s, uint8_t volume) {
+  if (!queue || !volume || s >= SND_COUNT) return;
+  const Request r = {s, volume};
+  xQueueSend(queue, &r, 0);  // đang kêu dở và đã có tin chờ thì bỏ qua
+}
+}  // namespace audio

@@ -1,10 +1,11 @@
 #include "ui.h"
 
+#include "audio.h"
 #include "fonts.h"
 #include "model.h"
 
 namespace ui {
-Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true};
+Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true};
 
 namespace {
 constexpr uint16_t rgb(uint32_t c) {
@@ -325,30 +326,68 @@ void drawJobs(LGFX_Sprite& g) {
   }
 }
 
-void button(LGFX_Sprite& g, int x, int y, int w, const char* s, bool on = false) {
-  g.fillRoundRect(x, y, w, 32, 7, on ? CORAL : LINE);
-  putCenter(g, f12, x + w / 2, y + 8, on ? DARK : TEXT, s);
+// Trang Cài đặt: lưới 2 cột x 3 hàng, mỗi ô là một mục
+constexpr int TILE_Y = 36, TILE_H = 57;
+
+int tile(LGFX_Sprite& g, int i, const char* label) {  // trả về x của ô
+  const int x = 8 + i % 2 * 156, y = TILE_Y + i / 2 * TILE_H;
+  g.fillRoundRect(x, y, 148, 52, 8, CARD);
+  put(g, f12, x + 10, y + 5, DIM, label, 132);
+  return x;
+}
+void stepTile(LGFX_Sprite& g, int i, const char* label, const char* value, uint16_t color = TEXT) {
+  const int x = tile(g, i, label), y = TILE_Y + i / 2 * TILE_H + 22;
+  g.fillRoundRect(x + 8, y, 40, 25, 6, LINE);
+  g.fillRoundRect(x + 100, y, 40, 25, 6, LINE);
+  putCenter(g, f15, x + 28, y + 3, TEXT, "-");
+  putCenter(g, f15, x + 120, y + 3, TEXT, "+");
+  putCenter(g, f12, x + 74, y + 5, color, value);
+}
+void buttonTile(LGFX_Sprite& g, int i, const char* label, const char* value, bool on = false) {
+  const int x = tile(g, i, label), y = TILE_Y + i / 2 * TILE_H + 22;
+  g.fillRoundRect(x + 8, y, 132, 25, 6, on ? CORAL : LINE);
+  putCenter(g, f12, x + 74, y + 5, on ? DARK : TEXT, value);
 }
 
 void drawSetup(LGFX_Sprite& g) {
   header(g, "Cài đặt");
-  put(g, f12, 14, 46, TEXT, "Độ sáng");
-  button(g, 130, 38, 44, "-");
-  char b[40];
+  char b[48];
   snprintf(b, sizeof(b), "%d%%", settings.bright * 100 / 255);
-  putCenter(g, f15, 217, 44, TEXT, b);
-  button(g, 260, 38, 48, "+");
-  put(g, f12, 14, 88, TEXT, "Đèn báo");
-  button(g, 208, 80, 100, settings.led ? "Bật" : "Tắt", settings.led);
-  put(g, f12, 14, 130, TEXT, "Hướng màn hình");
-  button(g, 208, 122, 100, "Lật ngược");
+  stepTile(g, 0, "Độ sáng", b);
+  snprintf(b, sizeof(b), "%d%%", settings.volume);
+  if (!audio::ready()) stepTile(g, 1, "Âm lượng", "Lỗi", RED);
+  else stepTile(g, 1, "Âm lượng", settings.volume ? b : "Tắt", settings.volume ? TEXT : RED);
+  buttonTile(g, 2, "Đèn báo", settings.led ? "Bật" : "Tắt", settings.led);
+  snprintf(b, sizeof(b), "Im lúc %dg-%dg", QUIET_FROM, QUIET_TO);
+  buttonTile(g, 3, b, settings.night ? "Bật" : "Tắt", settings.night);
+  buttonTile(g, 4, "Hướng màn hình", "Lật ngược");
   if (model.five.valid)
     snprintf(b, sizeof(b), "Hạn mức: %s trước",
              span(model.usageAge + (millis() - model.usageMs) / 1000).c_str());
   else
     strcpy(b, "Hạn mức: chưa có");
-  put(g, f12, 14, 172, TEXT, b);
-  button(g, 208, 164, 100, refreshMs && millis() - refreshMs < 4000 ? "Đang đọc…" : "Cập nhật");
+  buttonTile(g, 5, b, refreshMs && millis() - refreshMs < 4000 ? "Đang đọc…" : "Cập nhật");
+}
+
+void tapSetup(int x, int y) {
+  if (y < TILE_Y || y >= TILE_Y + 3 * TILE_H) return;
+  const int i = (y - TILE_Y) / TILE_H * 2 + (x >= W / 2);
+  const int dir = x % (W / 2) < W / 4 ? -1 : 1;  // nửa trái ô là bớt, nửa phải là thêm
+  switch (i) {
+    case 0: settings.bright = constrain((int)settings.bright + dir * 25, 15, 255); break;
+    case 1:
+      settings.volume = constrain((int)settings.volume + dir * 20, 0, 100);
+      audio::play(audio::SND_CLICK, settings.volume);
+      break;
+    case 2: settings.led = !settings.led; break;
+    case 3: settings.night = !settings.night; break;
+    case 4: settings.rotation = settings.rotation == 1 ? 3 : 1; break;
+    default:
+      refreshMs = millis() | 1;
+      link_usb::requestRefresh();
+      return;
+  }
+  notifySettings();
 }
 
 bool noticeVisible() {
@@ -371,10 +410,14 @@ void drawNotice(LGFX_Sprite& g) {
   putRight(g, f12, 296, 146, DIM, "Chạm để đóng");
 }
 
-void changed() {
-  if (notifySettings) notifySettings();
-}
 }  // namespace
+
+bool quietNow() {
+  const uint32_t e = nowEpoch();
+  if (!settings.night || !e) return false;
+  const int h = (uint32_t)((int64_t)e + model.tz) % 86400 / 3600;
+  return h >= QUIET_FROM || h < QUIET_TO;
+}
 
 bool attention() {
   if (!link_usb::online()) return false;
@@ -433,19 +476,7 @@ void tap(int x, int y) {
       if (i < model.jobCount) strlcpy(detailId, model.jobs[i].id, sizeof(detailId));
     }
   } else {
-    if (y >= 34 && y < 76 && x >= 120) {
-      settings.bright = constrain((int)settings.bright + (x < 217 ? -25 : 25), 15, 255);
-      changed();
-    } else if (x >= 200 && y >= 76 && y < 118) {
-      settings.led = !settings.led;
-      changed();
-    } else if (x >= 200 && y >= 118 && y < 160) {
-      settings.rotation = settings.rotation == 1 ? 3 : 1;
-      changed();
-    } else if (x >= 200 && y >= 160) {
-      refreshMs = millis() | 1;
-      link_usb::requestRefresh();
-    }
+    tapSetup(x, y);
   }
 }
 

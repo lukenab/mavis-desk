@@ -12,17 +12,22 @@
 - **Forecast**: at your average pace since the window started, when each limit will run out, or that you have enough until it resets. The dim part of the bar shows the projected usage at reset. This is an estimate, and it needs the first 5% of a window before it appears.
 - **Current work**: up to four Claude Code sessions with their state, current action, and plan progress
 - **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
+- **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state; tap it for a short summary
-- **Touch settings**: brightness, LED, screen flip, and usage refresh
+- **Touch settings**: brightness, volume, LED, quiet hours, screen flip, and usage refresh
 
 ## Hardware
 
-LCDWIKI **ES3C28P**: ESP32-S3 N16R8 (16 MB flash, 8 MB PSRAM), 2.8" 320×240 ILI9341V display, FT6336G capacitive touch.
+LCDWIKI **ES3C28P**: ESP32-S3 N16R8 (16 MB flash, 8 MB PSRAM), 2.8" 320×240 ILI9341V display, FT6336G capacitive touch, ES8311 audio codec.
+
+Sound needs a small speaker on the board's 1.25 mm 2-pin **speaker** socket (4 Ω, 2 W max). The battery socket looks the same, so check the label and unplug USB first.
 
 | Function | GPIO |
 | --- | --- |
 | LCD CS / DC / MOSI / SCK / MISO / backlight | 10 / 46 / 11 / 12 / 13 / 45 |
 | Touch SDA / SCL / RST / INT | 16 / 15 / 18 / 17 |
+| I2S MCLK / BCLK / LRCK / DOUT | 4 / 5 / 7 / 8 |
+| Amplifier enable (active low) | 1 |
 | RGB LED / BOOT button | 42 / 0 |
 
 ## How it works
@@ -68,6 +73,7 @@ This adds a `MAVIS` shortcut to your Startup folder and starts the bridge hidden
 
 - **Upload fails or the port is busy**: only one program can use the USB port. End the `pythonw.exe` process running `mavis.py` in Task Manager, then upload again.
 - **Colors look inverted or swapped**: change `LCD_INVERT` or `LCD_RGB_ORDER` in `src/config.h`.
+- **No sound**: check that volume is not "Tắt" and that it is not quiet hours. "Lỗi" means the audio codec was not found.
 - **"Mất kết nối" (disconnected)**: check the USB cable and that the bridge is running.
 
 ## Privacy and limitations

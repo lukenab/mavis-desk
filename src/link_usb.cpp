@@ -1,3 +1,4 @@
+#include "audio.h"
 #include "config.h"
 #include "model.h"
 
@@ -33,6 +34,9 @@ void handle(char* s) {
   }
   if (!strcmp(f[0], "PING")) {
     Serial.print("HELLO mavis-desk 1\n");
+  } else if (!strcmp(f[0], "SND") && n >= 3) {  // nghe thử: SND <0..3> <âm lượng>
+    audio::play((audio::Sound)constrain(atoi(f[1]), 0, audio::SND_COUNT - 1), constrain(atoi(f[2]), 0, 100));
+    Serial.printf("SND %s\n", audio::ready() ? "OK" : "NO_CODEC");
   } else if (!strcmp(f[0], "T") && n >= 3) {
     model.epoch = strtoul(f[1], nullptr, 10);
     model.tz = atol(f[2]);
@@ -69,6 +73,7 @@ void handle(char* s) {
     COPY(model.notice.title, f[2]);
     COPY(model.notice.text, f[3]);
     model.notice.ms = millis();
+    model.notice.fresh = true;
   }
 }
 }  // namespace

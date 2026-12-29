@@ -24,6 +24,7 @@ struct Notice {
   char kind;  // 'W' chờ cậu, 'D' xong việc, 'L' hạn mức, 0 = không có
   char title[100], text[350];
   uint32_t ms;
+  bool fresh;  // vừa tới, chưa phát âm báo
 };
 
 constexpr int MAX_JOBS = 4;

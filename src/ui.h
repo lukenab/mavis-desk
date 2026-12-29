@@ -6,6 +6,8 @@ struct Settings {
   uint8_t bright;
   uint8_t rotation;  // 1 hoặc 3
   bool led;
+  uint8_t volume;  // 0..100, 0 = tắt tiếng
+  bool night;      // im lặng từ QUIET_FROM tới QUIET_TO
 };
 extern Settings settings;
 
@@ -14,5 +16,6 @@ void tap(int x, int y);
 void swipe(int dir);  // +1 trang sau, -1 trang trước
 void nextPage();
 void draw(LGFX_Sprite& g, float t);
+bool quietNow();   // đang trong giờ im lặng
 bool attention();  // có phiên đang chờ cậu
 }  // namespace ui
