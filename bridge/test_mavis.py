@@ -1,0 +1,165 @@
+"""python -m unittest discover -s bridge"""
+import json
+import os
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+import mavis as cd
+
+NOW = datetime(2026, 12, 29, 10, 54)
+
+
+class Usage(unittest.TestCase):
+    def test_real_output(self):
+        text = ("You are currently using your subscription\n\n"
+                "Current session: 19% used · resets Dec 29, 3:30pm (Asia/Ho_Chi_Minh)\n"
+                "Current week (all models): 33% used · resets Dec 29, 11am (Asia/Ho_Chi_Minh)\n"
+                "Current week (Opus): 90% used · resets Dec 30, 11am\n  100% of your usage came from x")
+        u = cd.parse_usage(text, NOW)
+        self.assertEqual(u["five"], (19, int(datetime(2026, 12, 29, 15, 30).timestamp())))
+        self.assertEqual(u["week"], (33, int(datetime(2026, 12, 29, 11, 0).timestamp())))
+
+    def test_reset_forms(self):
+        f = lambda s: cd.parse_reset(s, NOW)
+        self.assertEqual(f("resets 12am"), int(datetime(2026, 12, 30, 0, 0).timestamp()))
+        self.assertEqual(f("resets Jan 2, 9:05am"), int(datetime(2027, 1, 2, 9, 5).timestamp()))
+        self.assertEqual(f("resets 12:30pm"), int(datetime(2026, 12, 29, 12, 30).timestamp()))
+        self.assertEqual(f(""), 0)
+
+    def test_missing(self):
+        self.assertEqual(cd.parse_usage("hello")["five"], (-1, 0))
+
+
+class Jobs(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / "sessions").mkdir()
+        (self.root / "projects/p").mkdir(parents=True)
+        self.log = self.root / "projects/p/abcdefgh-1.jsonl"
+        self.log.write_text("")
+
+    def session(self, **kw):
+        d = dict(pid=os.getpid(), sessionId="abcdefgh-1", kind="interactive", entrypoint="claude-desktop",
+                 status="busy", name="Việc A", cwd="D:\\x\\demo", statusUpdatedAt=time.time() * 1000)
+        d.update(kw)
+        (self.root / "sessions/1.json").write_text(json.dumps(d), encoding="utf-8")
+
+    def add(self, typ, content, **kw):
+        with open(self.log, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": typ, "message": {"content": content, "model": "claude-opus-5-6"}, **kw}) + "\n")
+
+    def tool(self, name, inp, tid="t1", **kw):
+        self.add("assistant", [{"type": "tool_use", "id": tid, "name": name, "input": inp}], **kw)
+
+    def test_flow(self):
+        self.session()
+        s = cd.Sessions(self.root)
+        self.tool("mcp__ccd_turn__update_plan", {"items": [{"status": "in_progress"}, {"status": "pending"}]})
+        self.tool("Edit", {"file_path": "D:\\x\\main.cpp"})
+        self.tool("Read", {"file_path": "phu.txt"}, isSidechain=True)
+        r = s.read()[0]
+        self.assertEqual((r["activity"], r["step"], r["total"], r["state"], r["model"], r["project"]),
+                         ("Sửa main.cpp", 1, 2, cd.BUSY, "Opus 5.6", "demo"))
+        self.tool("mcp__ccd_turn__update_plan", {"advance": True})
+        self.add("user", "<system-reminder>x</system-reminder>")
+        self.assertEqual(s.read()[0]["step"], 2)
+        self.tool("AskUserQuestion", {}, "q")
+        self.assertEqual(s.read()[0]["state"], cd.WAITING)
+        self.add("user", [{"type": "tool_result", "tool_use_id": "q"}])
+        self.assertEqual(s.read()[0]["state"], cd.BUSY)
+        self.session(status="idle")
+        self.assertEqual(s.read()[0]["state"], cd.IDLE)
+
+    def test_skips(self):
+        for kw in ({"entrypoint": "sdk-cli"}, {"pid": 99999999}, {"kind": "bg"}):
+            self.session(**kw)
+            self.assertEqual(cd.Sessions(self.root).read(), [])
+
+    def test_long_log_and_partial_line(self):
+        self.session()
+        with open(self.log, "wb") as f:
+            f.write(b"x" * (cd.TAIL_BYTES * 2) + b"\n")
+        s = cd.Sessions(self.root)
+        s.read()
+        self.tool("Read", {"file_path": "a.txt"})
+        raw = self.log.read_bytes()
+        self.log.write_bytes(raw[:-20])
+        s.read()
+        with open(self.log, "ab") as f:
+            f.write(raw[-20:])
+        self.assertEqual(s.read()[0]["activity"], "Đọc a.txt")
+
+
+class Notes(unittest.TestCase):
+    def test_sessions(self):
+        n = cd.Notifier()
+        s = lambda st: [dict(id="a", state=st, name="A", activity="x")]
+        self.assertEqual(n.sessions(s(cd.BUSY), 100), [])
+        self.assertEqual(n.sessions(s(cd.WAITING), 105)[0][0], "W")
+        self.assertEqual(n.sessions(s(cd.BUSY), 106), [])
+        self.assertEqual(n.sessions(s(cd.IDLE), 120)[0][0], "D")
+        n.sessions(s(cd.BUSY), 130)
+        self.assertEqual(n.sessions(s(cd.IDLE), 133), [])
+
+    def test_usage(self):
+        n = cd.Notifier()
+        u = lambda p: {"five": (p, 0), "week": (10, 0)}
+        self.assertEqual([len(n.usage(u(p))) for p in (50, 81, 85, 96, 97, 3, 4)], [0, 1, 0, 1, 0, 1, 0])
+
+
+class Wire(unittest.TestCase):
+    def test_clean(self):
+        self.assertEqual(cd.clean("a\tb\nc 😀 " + "Vie\u0323\u0302t", 50), "a b c Việt")
+        self.assertEqual(len(cd.clean("x" * 200, 110)), 110)
+
+    def test_line_fits_firmware_buffer(self):
+        s = dict(id="abcdefgh", state=1, elapsed=9, step=1, total=2, since=0, model="Opus 5.6")
+        s.update({k: "ệ" * 300 for k in ("name", "project", "activity")})
+        usage = type("U", (), {"value": None, "fetched": 0})
+        self.assertLess(max(len(x.encode()) for x in cd.frame([s] * 9, usage).splitlines()), 1024)
+
+
+class Stop(Exception):
+    pass
+
+
+class FakeBoard:
+    def __init__(self):
+        self.sent = []
+
+    def write(self, b):
+        self.sent.append(b.decode("utf-8"))
+
+    def read(self, n):
+        if len(self.sent) == 1:
+            return b"REFR"
+        if len(self.sent) == 2:
+            return b"ESH\n"
+        raise Stop
+
+
+class Loop(unittest.TestCase):
+    def test_main_loop(self):
+        board, asked = FakeBoard(), []
+        usage = {"five": (85, 1), "week": (10, 1)}
+        with mock.patch.object(cd, "find_board", side_effect=[None, board]), \
+                mock.patch.object(cd.time, "sleep"), \
+                mock.patch.object(cd.Sessions, "read", return_value=[]), \
+                mock.patch.object(cd.UsagePoller, "start", lambda u: setattr(u, "value", usage) or setattr(u, "fetched", 1)), \
+                mock.patch.object(cd.UsagePoller, "refresh", lambda u: asked.append(1)), \
+                mock.patch.object(cd, "single_instance", return_value=True), \
+                mock.patch("sys.argv", ["x"]):
+            self.assertRaises(Stop, cd.main)
+        self.assertEqual(asked, [1])
+        self.assertIn("\nU\t85\t1\t10\t1\t", board.sent[0])
+        self.assertIn("N\tL\tHạn mức 5 giờ: 85%", "".join(board.sent))
+
+
+if __name__ == "__main__":
+    unittest.main()

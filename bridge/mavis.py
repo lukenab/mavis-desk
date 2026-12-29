@@ -1,0 +1,472 @@
+"""Cầu nối Claude Code -> màn hình ESP32 (ES3C28P) qua cáp USB.
+
+Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude và không gửi gì ra mạng:
+  - Hạn mức:   claude -p "/usage"  (lệnh nội bộ, không gọi model, 0 token)
+  - Công việc: ~/.claude/sessions/*.json và phần cuối nhật ký phiên trong ~/.claude/projects
+
+Chạy:      python bridge/mavis.py
+Xem thử:   python bridge/mavis.py --dry-run
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import psutil
+
+CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+IDLE, BUSY, WAITING = 0, 1, 2
+MAX_SESSIONS = 4
+TAIL_BYTES = 8 * 1024 * 1024  # đủ dài để còn thấy danh sách bước của việc đang làm
+MIN_BUSY_FOR_DONE = 10  # giây; việc ngắn hơn thì không cần báo xong
+MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
+def clean(text, limit):
+    """Một dòng, dạng NFC, chỉ giữ ký tự mà font trên màn hình có."""
+    text = unicodedata.normalize("NFC", str(text or ""))
+    text = "".join(c for c in " ".join(text.split()) if 32 <= ord(c) < 127 or c in "·…–—“”‘’→×°"
+                   or (c.isalpha() and (ord(c) < 0x1B1 or 0x1EA0 <= ord(c) <= 0x1EF9)))
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+# ---------------------------------------------------------------- hạn mức
+
+def parse_reset(text, now):
+    """'Dec 29, 3:30pm' | 'Dec 29, 11am' | '3:30pm' (giờ máy) -> epoch, hoặc 0."""
+    m = re.search(r"(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2})(?:,?\s+at|,)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)", text, re.I)
+    if not m:
+        return 0
+    mon, day, hour, minute, ap = m.groups()
+    hour = int(hour) % 12 + (12 if ap.lower() == "pm" else 0)
+    t = now.replace(hour=hour, minute=int(minute or 0), second=0, microsecond=0)
+    if mon:
+        if mon.lower() not in MONTHS:
+            return 0
+        t = t.replace(month=1, day=1).replace(month=MONTHS[mon.lower()], day=int(day))
+        if t < now - timedelta(days=180):  # qua năm mới
+            t = t.replace(year=t.year + 1)
+    elif t < now:
+        t += timedelta(days=1)
+    return int(t.timestamp())
+
+
+def parse_usage(text, now=None):
+    """Trả về {'five': (phần trăm, reset), 'week': (...)}; -1 nghĩa là không có số liệu."""
+    now = now or datetime.now()
+    out = {"five": (-1, 0), "week": (-1, 0)}
+    for line in text.splitlines():
+        m = re.match(r"\s*Current (session|week \(all models\))\s*:\s*(\d+(?:\.\d+)?)% used(.*)", line, re.I)
+        if m:
+            key = "five" if m[1].lower() == "session" else "week"
+            out[key] = (min(100, round(float(m[2]))), parse_reset(m[3], now))
+    return out
+
+
+class UsagePoller(threading.Thread):
+    def __init__(self, interval):
+        super().__init__(daemon=True)
+        self.interval, self.wake = interval, threading.Event()
+        self.value, self.fetched, self.error, self.child = None, 0, "", None
+
+    def refresh(self):
+        self.wake.set()
+
+    def fetch(self):
+        exe = shutil.which("claude")
+        if not exe:
+            raise RuntimeError("không tìm thấy lệnh claude")
+        cmd = [exe, "-p", "/usage", "--output-format", "json", "--strict-mcp-config", "--tools", "",
+               "--no-session-persistence"]
+        work = Path(tempfile.gettempdir()) / "mavis-desk"
+        work.mkdir(exist_ok=True)
+        p = subprocess.Popen(cmd, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            raw, err = p.communicate(timeout=45)
+        except subprocess.TimeoutExpired:
+            for c in psutil.Process(p.pid).children(recursive=True):
+                c.kill()
+            p.kill()
+            raise RuntimeError("lệnh /usage quá 45 giây")
+        try:
+            d = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            raise RuntimeError("claude trả về lỗi: " + err.decode("utf-8", "replace")[:200])
+        # Chốt an toàn: nếu phiên bản nào đó coi /usage là câu hỏi thì dừng hẳn, tránh đốt hạn mức.
+        if d.get("num_turns") or d.get("total_cost_usd"):
+            raise PermissionError("/usage đã gọi model, ngừng đọc hạn mức")
+        u = parse_usage(d.get("result") or "")
+        if u["five"][0] < 0 and u["week"][0] < 0:
+            raise RuntimeError("không đọc được số liệu từ /usage")
+        return u
+
+    def run(self):
+        while True:
+            self.wake.clear()
+            try:
+                self.value, self.fetched, self.error = self.fetch(), time.time(), ""
+            except PermissionError as e:
+                self.error = str(e)
+                print("[hạn mức]", e, flush=True)
+                return
+            except Exception as e:
+                self.error = str(e)
+                print("[hạn mức]", e, flush=True)
+            self.wake.wait(self.interval)
+            time.sleep(1)
+
+
+# ---------------------------------------------------------------- công việc
+
+def describe(name, inp):
+    """Tên công cụ + tham số -> câu ngắn tiếng Việt."""
+    inp = inp if isinstance(inp, dict) else {}
+    path = str(inp.get("file_path") or inp.get("notebook_path") or "")
+    base = re.split(r"[\\/]", path)[-1]
+    if name in ("Edit", "Write", "NotebookEdit"):
+        return ("Viết " if name == "Write" else "Sửa ") + base
+    if name == "Read":
+        return "Đọc " + base
+    if name in ("Bash", "PowerShell"):
+        return "Chạy lệnh: " + str(inp.get("description") or inp.get("command") or "")
+    if name in ("Grep", "Glob"):
+        return "Tìm " + str(inp.get("pattern") or "")
+    if name in ("WebSearch", "WebFetch"):
+        return "Tra web: " + str(inp.get("query") or inp.get("url") or "")
+    if name in ("Agent", "Task"):
+        return "Giao trợ lý phụ: " + str(inp.get("description") or "")
+    if name == "Skill":
+        return "Dùng kỹ năng " + str(inp.get("skill") or "")
+    if name == "AskUserQuestion":
+        return "Đang hỏi cậu một câu"
+    if name == "ExitPlanMode":
+        return "Chờ cậu duyệt kế hoạch"
+    if name.startswith("mcp__"):
+        return "Dùng " + name.split("__")[-1].replace("_", " ")
+    return "Dùng " + name
+
+
+def pretty_model(m):
+    m = re.sub(r"\[.*?\]|-\d{8}$", "", m or "").removeprefix("claude-")
+    parts = m.split("-")
+    return (parts[0].capitalize() + " " + ".".join(parts[1:])).strip() if parts[0].isalpha() else m
+
+
+class Transcript:
+    """Đọc dần phần đuôi nhật ký (file có thể gần 100 MB)."""
+
+    def __init__(self, path):
+        self.path, self.buf = path, b""
+        self.pos = max(0, path.stat().st_size - TAIL_BYTES)
+        self.skip_first = self.pos > 0
+        self.activity, self.model, self.plan, self.pending = "", "", [], {}
+
+    def poll(self):
+        size = self.path.stat().st_size
+        if size < self.pos:
+            self.pos, self.buf = 0, b""
+        if size == self.pos:
+            return
+        with open(self.path, "rb") as f:
+            f.seek(self.pos)
+            data = f.read(size - self.pos)
+        self.pos += len(data)
+        *lines, self.buf = (self.buf + data).split(b"\n")
+        if self.skip_first and lines:
+            lines, self.skip_first = lines[1:], False
+        for line in lines:
+            try:
+                self.feed(json.loads(line))
+            except (ValueError, AttributeError, TypeError):
+                continue
+
+    def feed(self, e):
+        if e.get("isSidechain") or e.get("type") not in ("assistant", "user"):
+            return
+        msg = e.get("message") or {}
+        content = msg.get("content")
+        if e["type"] == "user":
+            if isinstance(content, list) and any(c.get("type") == "tool_result" for c in content):
+                for c in content:
+                    self.pending.pop(c.get("tool_use_id"), None)
+            elif not e.get("isMeta") and not self.automated(content):
+                self.activity, self.plan, self.pending = "Đang đọc yêu cầu", [], {}
+            return
+        if str(msg.get("model", "")).startswith("claude"):
+            self.model = pretty_model(msg["model"])
+        for c in content if isinstance(content, list) else []:
+            kind = c.get("type")
+            if kind == "thinking":
+                self.activity = "Đang suy nghĩ"
+            elif kind == "text":
+                self.activity = "Đang viết câu trả lời"
+            elif kind == "tool_use":
+                name, inp = c.get("name", ""), c.get("input") or {}
+                if name == "TodoWrite":
+                    self.plan = [t.get("status") for t in inp.get("todos", [])]
+                elif name.endswith("__update_plan"):
+                    self.update_plan(inp)
+                else:
+                    self.pending[c.get("id")] = name
+                    self.activity = describe(name, inp)
+
+    @staticmethod
+    def automated(content):
+        """Tin do hệ thống hoặc trợ lý phụ chèn vào giữa chừng, không phải yêu cầu mới của cậu."""
+        if isinstance(content, list):
+            content = next((c.get("text") for c in content if c.get("type") == "text"), "")
+        return str(content or "").lstrip().startswith(("<", "[SYSTEM", "Another Claude session"))
+
+    def update_plan(self, inp):
+        if inp.get("items"):
+            self.plan = [t.get("status") for t in inp["items"]]
+            return
+        for i in inp.get("done") or []:
+            if 1 <= i <= len(self.plan):
+                self.plan[int(i) - 1] = "completed"
+        if inp.get("advance"):
+            self.plan = ["completed" if s == "in_progress" else s for s in self.plan]
+            if "pending" in self.plan:
+                self.plan[self.plan.index("pending")] = "in_progress"
+        start = inp.get("start")
+        if start and 1 <= start <= len(self.plan):
+            self.plan[int(start) - 1] = "in_progress"
+
+    @property
+    def step(self):
+        """(bước đang làm, tổng số bước)"""
+        if not self.plan:
+            return 0, 0
+        done = self.plan.count("completed")
+        return min(len(self.plan), done + ("in_progress" in self.plan)), len(self.plan)
+
+    @property
+    def asking(self):
+        return any(n in ("AskUserQuestion", "ExitPlanMode") for n in self.pending.values())
+
+
+class Sessions:
+    def __init__(self, root=CLAUDE_DIR):
+        self.root, self.logs = root, {}
+
+    def transcript(self, sid):
+        if sid not in self.logs:
+            hit = next(self.root.glob(f"projects/*/{sid}.jsonl"), None)
+            if not hit:
+                return None
+            self.logs[sid] = Transcript(hit)
+        try:
+            self.logs[sid].poll()
+        except OSError:
+            return None
+        return self.logs[sid]
+
+    def read(self):
+        out, now = [], time.time()
+        for f in self.root.glob("sessions/*.json"):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue  # đang được ghi dở, lần sau đọc lại
+            sid = d.get("sessionId")
+            if not sid or d.get("kind") != "interactive" or not psutil.pid_exists(d.get("pid", -1)):
+                continue
+            if str(d.get("entrypoint", "")).startswith("sdk"):
+                continue  # chính lệnh /usage của cầu nối
+            log = self.transcript(sid)
+            status = d.get("status")
+            state = BUSY if status == "busy" else IDLE
+            if status == "waiting" or d.get("waitingFor") or (state == BUSY and log and log.asking):
+                state = WAITING
+            since = (d.get("promptedAt") if state != IDLE else None) or d.get("statusUpdatedAt") or now * 1000
+            project = re.split(r"[\\/]", (d.get("cwd") or "").rstrip("\\/"))[-1]
+            step, total = log.step if log else (0, 0)
+            activity = (log.activity if log else "") if state != IDLE else "Đã xong, chờ việc mới"
+            if state == WAITING and not (log and log.asking):
+                activity = "Chờ cậu cho phép: " + activity
+            out.append(dict(id=sid[:8], state=state, elapsed=max(0, int(now - since / 1000)), since=since,
+                            step=step, total=total, name=d.get("name") or project, project=project,
+                            activity=activity, model=log.model if log else ""))
+        live = {s["id"] for s in out}
+        self.logs = {k: v for k, v in self.logs.items() if k[:8] in live}
+        out.sort(key=lambda s: ({WAITING: 0, BUSY: 1, IDLE: 2}[s["state"]], -s["since"]))
+        return out
+
+
+# ---------------------------------------------------------------- thông báo
+
+class Notifier:
+    """So trạng thái cũ và mới -> danh sách (loại, tiêu đề, nội dung). Loại: W chờ, D xong, L hạn mức."""
+
+    def __init__(self):
+        self.prev, self.busy_since, self.level = {}, {}, {}
+
+    def sessions(self, items, now=None):
+        now, notes = now or time.time(), []
+        for s in items:
+            old, sid = self.prev.get(s["id"]), s["id"]
+            if s["state"] == BUSY and old in (None, IDLE):
+                self.busy_since[sid] = now
+            if old is not None and old != s["state"]:
+                if s["state"] == WAITING:
+                    notes.append(("W", "Claude cần cậu", f'{s["name"]}: {s["activity"]}'))
+                elif s["state"] == IDLE and now - self.busy_since.get(sid, now) >= MIN_BUSY_FOR_DONE:
+                    notes.append(("D", "Xong việc rồi", s["name"]))
+        self.prev = {s["id"]: s["state"] for s in items}
+        return notes
+
+    def usage(self, u):
+        notes = []
+        for key, label in (("five", "5 giờ"), ("week", "tuần")):
+            pct = u[key][0]
+            level = 95 if pct >= 95 else 80 if pct >= 80 else 0
+            old = self.level.get(key)
+            if level > (old or 0):
+                notes.append(("L", f"Hạn mức {label}: {pct}%", "Sắp hết, cậu nên để dành cho việc quan trọng."
+                              if level == 95 else "Đã dùng nhiều, cậu để ý nhé."))
+            elif old and level == 0:
+                notes.append(("D", f"Hạn mức {label} đã làm mới", f"Hiện dùng {pct}%."))
+            if pct >= 0:
+                self.level[key] = level
+        return notes
+
+
+# ---------------------------------------------------------------- gói tin
+
+def encode(kind, *fields):
+    return "\t".join([kind, *map(str, fields)]) + "\n"
+
+
+def frame(items, usage):
+    now = time.time()
+    tz = int(datetime.now().astimezone().utcoffset().total_seconds())
+    msg = encode("T", int(now), tz)
+    if usage.value:
+        f, w = usage.value["five"], usage.value["week"]
+        msg += encode("U", f[0], f[1], w[0], w[1], int(now - usage.fetched))
+    shown = items[:MAX_SESSIONS]
+    msg += encode("B", len(shown), len(items))
+    for i, s in enumerate(shown):
+        msg += encode("S", i, s["id"], s["state"], s["elapsed"], s["step"], s["total"], clean(s["name"], 60),
+                      clean(s["project"], 30), clean(s["activity"], 110), clean(s["model"], 16))
+    return msg + encode("E")
+
+
+def notice(n):
+    return encode("N", n[0], clean(n[1], 30), clean(n[2], 110))
+
+
+# ---------------------------------------------------------------- cổng USB
+
+def find_board(port=None):
+    """Mở cổng và chỉ nhận đúng board đã nạp firmware mavis-desk (trả lời HELLO)."""
+    import serial
+    from serial.tools import list_ports
+    names = [port] if port else [p.device for p in list_ports.comports() if p.vid in (0x303A, 0x1A86)]
+    for name in names:
+        try:
+            s = serial.Serial(name, 115200, timeout=0.2, write_timeout=2)
+        except serial.SerialException as e:
+            print(f"[usb] không mở được {name}: {e}", flush=True)
+            continue
+        try:
+            end = time.time() + 5
+            while time.time() < end:
+                s.write(b"PING\n")
+                if b"HELLO mavis-desk" in s.read(200):
+                    s.timeout = 0
+                    print(f"[usb] đã nối với màn hình ở {name}", flush=True)
+                    return s
+        except serial.SerialException:
+            pass
+        s.close()
+    return None
+
+
+def single_instance():
+    """Giữ khóa tới khi thoát, để hai cầu nối không tranh cổng USB. None = đã có bản khác chạy."""
+    import msvcrt
+    f = open(Path(tempfile.gettempdir()) / "mavis-desk.lock", "a+")
+    try:
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        return f
+    except OSError:
+        f.close()
+        return None
+
+
+def main():
+    if sys.stdout is None:  # chạy ẩn bằng pythonw: ghi ra file, làm mới mỗi lần chạy
+        sys.stdout = sys.stderr = open(Path(__file__).with_name("mavis.log"), "w", encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):  # terminal Windows mặc định không in được tiếng Việt
+        sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description="Đưa hạn mức và công việc của Claude lên màn hình ESP32")
+    ap.add_argument("--port", help="ví dụ COM5; bỏ trống để tự tìm")
+    ap.add_argument("--usage-interval", type=int, default=120, help="giây giữa hai lần đọc hạn mức (tối thiểu 60)")
+    ap.add_argument("--dry-run", action="store_true", help="in dữ liệu ra màn hình rồi thoát, không cần board")
+    args = ap.parse_args()
+
+    sessions, notifier = Sessions(), Notifier()
+    usage = UsagePoller(max(60, args.usage_interval))
+    if args.dry_run:
+        try:
+            usage.value, usage.fetched = usage.fetch(), time.time()
+        except Exception as e:
+            print("[hạn mức]", e)
+        print(frame(sessions.read(), usage).replace("\t", " | "))
+        return
+
+    lock = single_instance()
+    if lock is None:
+        sys.exit("Cầu nối đang chạy sẵn rồi, không cần mở thêm.")
+    usage.start()
+    board, rx, seen, waiting_printed, notes = None, b"", 0, False, []
+    while True:
+        items = sessions.read()
+        notes += notifier.sessions(items)
+        if usage.value and usage.fetched != seen:
+            seen = usage.fetched
+            notes += notifier.usage(usage.value)
+        # Màn hình chỉ hiện tin cuối cùng nên tin "cần cậu" xếp cuối; chưa cắm board thì giữ lại 3 tin
+        notes = sorted(notes, key=lambda n: n[0] == "W")[-3:]
+        if board is None:
+            board, rx = find_board(args.port), b""
+            if board is None:
+                if not waiting_printed:
+                    print("[usb] chưa thấy màn hình, tui sẽ thử lại liên tục...", flush=True)
+                    waiting_printed = True
+                time.sleep(3)
+                continue
+            waiting_printed = False
+        try:
+            board.write((frame(items, usage) + "".join(map(notice, notes))).encode("utf-8"))
+            notes = []
+            rx = (rx + board.read(1024))[-2048:]
+            *lines, rx = rx.split(b"\n")
+            if any(line.strip() == b"REFRESH" for line in lines):
+                usage.refresh()
+        except OSError as e:  # SerialException là OSError: rút cáp, board khởi động lại
+            print("[usb] mất kết nối:", e, flush=True)
+            board.close()
+            board = None
+            continue
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
