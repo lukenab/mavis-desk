@@ -31,6 +31,11 @@ AGENT_SILENT = 600  # giây; trợ lý phụ im lâu hơn thế coi như đã d�
 TAIL_BYTES = 8 * 1024 * 1024  # đủ dài để còn thấy danh sách bước của việc đang làm
 MIN_BUSY_FOR_DONE = 10  # giây; việc ngắn hơn thì không cần báo xong
 WINDOWS = {"five": 5 * 3600, "week": 7 * 86400}  # độ dài mỗi chu kỳ hạn mức, giây
+COMMAND_LIMIT = 600   # giây; lệnh nền chạy lâu hơn thế mà không in gì mới thì coi như dịch vụ, không phải việc đang dở
+COMMAND_QUIET = 120
+SETTLE = 5            # giây; việc nền vừa xong thì chờ phiên chính đọc kết quả rồi mới tính là rảnh
+SERVER = re.compile(r"\b(run (dev|start|serve|watch|preview)|(npm|yarn|pnpm) (dev|start)|next (dev|start)|vite( |$)(?!build)"
+                    r"|http\.server|uvicorn|gunicorn|nodemon|runserver|flask run|spring-boot:run|ngrok|tail -f)|--watch\b", re.I)
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 
 
@@ -206,6 +211,7 @@ class Transcript:
         self.pos = max(0, path.stat().st_size - TAIL_BYTES)
         self.skip_first = self.pos > 0
         self.activity, self.model, self.plan, self.pending = "", "", [], {}
+        self.commands, self.background = {}, {}  # lệnh đã gọi theo tool_use_id; lệnh nền đang chạy theo task id
 
     def poll(self):
         size = self.path.stat().st_size
@@ -226,14 +232,53 @@ class Transcript:
             except (ValueError, AttributeError, TypeError):
                 continue
 
+    def finish_task(self, text):
+        for task in re.findall(r"<task-id>([\w-]+)</task-id>", text if isinstance(text, str) else ""):
+            self.background.pop(task, None)
+
+    def start_task(self, e, content):
+        info = e.get("toolUseResult")
+        task = info.get("backgroundTaskId") if isinstance(info, dict) else None
+        if not task:
+            return
+        call = next((self.commands.get(c.get("tool_use_id")) for c in content if c.get("type") == "tool_result"), None)
+        name, command = call or ("", "")
+        try:
+            start = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError):
+            start = time.time()
+        self.background[task] = dict(name=name or "một lệnh", start=start, output=info.get("backgroundOutputPath"),
+                                     server=bool(SERVER.search(command)))
+
+    def running_commands(self, now, session_start):
+        """Lệnh nền còn dở, bỏ qua server và những lệnh thuộc lần mở phiên trước."""
+        out = []
+        for c in self.background.values():
+            if c["server"] or c["start"] < session_start:
+                continue
+            if now - c["start"] > COMMAND_LIMIT:
+                try:
+                    if now - os.path.getmtime(c["output"]) > COMMAND_QUIET:
+                        continue
+                except (OSError, TypeError):
+                    continue
+            out.append(c)
+        return out
+
     def feed(self, e):
+        if e.get("type") == "queue-operation" and e.get("operation") == "enqueue":
+            self.finish_task(e.get("content"))
+            return
         if bool(e.get("isSidechain")) != self.sidechain or e.get("type") not in ("assistant", "user"):
             return
         msg = e.get("message") or {}
         self.ended = bool(e.get("toolEndsTurn")) or msg.get("stop_reason") == "end_turn"
         content = msg.get("content")
         if e["type"] == "user":
+            if isinstance(content, str):
+                self.finish_task(content)
             if isinstance(content, list) and any(c.get("type") == "tool_result" for c in content):
+                self.start_task(e, content)
                 for c in content:
                     self.pending.pop(c.get("tool_use_id"), None)
             elif not e.get("isMeta") and not self.automated(content):
@@ -249,6 +294,11 @@ class Transcript:
                 self.activity = "Đang viết câu trả lời"
             elif kind == "tool_use":
                 name, inp = c.get("name", ""), c.get("input") or {}
+                if name in ("Bash", "PowerShell"):
+                    command = str(inp.get("command") or "")
+                    self.commands[c.get("id")] = (str(inp.get("description") or command), command)
+                elif name in ("TaskStop", "KillShell"):
+                    self.background.pop(inp.get("task_id") or inp.get("shell_id"), None)
                 if name == "TodoWrite":
                     self.plan = [t.get("status") for t in inp.get("todos", [])]
                 elif name.endswith("__update_plan"):
@@ -325,7 +375,7 @@ class Agents:
 
 class Sessions:
     def __init__(self, root=CLAUDE_DIR):
-        self.root, self.logs, self.agents = root, {}, {}
+        self.root, self.logs, self.agents, self.worked = root, {}, {}, {}
 
     def running_agents(self, sid, log, now):
         if not log:
@@ -364,14 +414,19 @@ class Sessions:
             if status == "waiting" or d.get("waitingFor") or (state == BUSY and log and log.asking):
                 state = WAITING
             agents = self.running_agents(sid, log, now)
-            if agents and state == IDLE:
-                state = BUSY  # phiên chính ngồi chờ, trợ lý phụ vẫn chạy nền
+            commands = log.running_commands(now, d.get("startedAt", 0) / 1000) if log else []
+            waiting_for = ""
+            if agents or commands:
+                self.worked[sid] = now
+            if state == IDLE and now - self.worked.get(sid, 0) < SETTLE:  # phiên chính ngồi chờ việc chạy nền
+                state = BUSY
+                waiting_for = ("Chờ trợ lý phụ làm xong" if agents else
+                               "Chạy nền: " + commands[-1]["name"] if commands else "Đang xem kết quả")
             since = (d.get("promptedAt") if state != IDLE else None) or d.get("statusUpdatedAt") or now * 1000
             project = re.split(r"[\\/]", (d.get("cwd") or "").rstrip("\\/"))[-1]
             step, total = log.step if log else (0, 0)
             activity = (log.activity if log else "") if state != IDLE else "Đã xong, chờ việc mới"
-            if agents and status == "idle":
-                activity = "Chờ trợ lý phụ làm xong"
+            activity = waiting_for or activity
             if state == WAITING and not (log and log.asking):
                 activity = "Chờ cậu cho phép: " + activity
             out.append(dict(id=sid[:8], state=state, elapsed=max(0, int(now - since / 1000)), since=since,
@@ -379,6 +434,7 @@ class Sessions:
                             activity=activity, model=log.model if log else "", agents=agents))
         live = {s["id"] for s in out}
         self.logs = {k: v for k, v in self.logs.items() if k[:8] in live}
+        self.worked = {k: v for k, v in self.worked.items() if k[:8] in live}
         self.agents = {k: v for k, v in self.agents.items() if k[:8] in live}
         out.sort(key=lambda s: ({WAITING: 0, BUSY: 1, IDLE: 2}[s["state"]], -s["since"]))
         return out

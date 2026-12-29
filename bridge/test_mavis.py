@@ -140,10 +140,51 @@ class Jobs(unittest.TestCase):
         self.assertRegex(cd.frame([r], usage), r"\t1\nA\t0\t\d+\tViệc a\tĐọc a\.py\nE\n")
         with open(f, "a", encoding="utf-8") as h:
             h.write(json.dumps({"isSidechain": True, **end}) + "\n")
-        self.assertEqual(s.read()[0]["state"], cd.IDLE)
+        self.assertEqual((s.read()[0]["state"], s.read()[0]["activity"]), (cd.BUSY, "Đang xem kết quả"))
+        with mock.patch.object(cd, "SETTLE", 0):
+            self.assertEqual(s.read()[0]["state"], cd.IDLE)
         with open(f, "a", encoding="utf-8") as h:  # được gọi lại
             h.write(json.dumps({"isSidechain": True, **read}) + "\n")
         self.assertEqual(len(s.read()[0]["agents"]), 1)
+
+    def background(self, tid, command, task, age=0, output=None):
+        self.tool("Bash", {"command": command, "description": "Mô tả " + tid}, tid)
+        self.add("user", [{"type": "tool_result", "tool_use_id": tid}],
+                 timestamp=datetime.fromtimestamp(time.time() - age).astimezone().isoformat(),
+                 toolUseResult={"backgroundTaskId": task, "backgroundOutputPath": output})
+
+    def test_background_commands(self):
+        self.session(status="idle", startedAt=(time.time() - 7200) * 1000)
+        s = cd.Sessions(self.root)
+        look = lambda: (lambda r: (r["state"], r["activity"]))(s.read()[0])
+        idle = (cd.IDLE, "Đã xong, chờ việc mới")
+        with mock.patch.object(cd, "SETTLE", 0.001):
+            self.background("a", "npm run test:all", "b1")
+            self.assertEqual(look(), (cd.BUSY, "Chạy nền: Mô tả a"))
+            with open(self.log, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "queue-operation", "operation": "enqueue",
+                                    "content": "<task-notification>\n<task-id>b1</task-id>"}) + "\n")
+            time.sleep(0.01)
+            self.assertEqual(look(), idle)
+            # bản ghi lặp lại sau khi nén hội thoại không có toolUseResult -> không được tính là chạy lại
+            self.add("user", [{"type": "tool_result", "tool_use_id": "a", "content": "running in background with ID: b1"}],
+                     toolUseResult=None)
+            self.assertEqual(look(), idle)
+            self.background("b", "npm run dev", "b2")
+            self.background("c", "npm test", "b3", age=3 * 3600)      # thuộc lần mở phiên trước
+            self.background("d", "node job.js", "b4", age=1200)       # quá lâu, không có đầu ra
+            self.assertEqual(look(), idle)
+            self.background("e", "node job.js", "b5", age=1200, output=str(self.log))  # lâu nhưng vẫn đang in
+            self.assertEqual(look(), (cd.BUSY, "Chạy nền: Mô tả e"))
+            self.tool("TaskStop", {"task_id": "b5"}, "z")
+            time.sleep(0.01)
+            self.assertEqual(look(), idle)
+
+    def test_server_pattern(self):
+        for c in ("npm run dev", "npx vite", "cd x && next dev -p 3000", "python -m http.server", "tsc --watch", "yarn start"):
+            self.assertTrue(cd.SERVER.search(c), c)
+        for c in ("npm run build && npm test", "vite build", "npx vitest run", "npm run test:start-up", "pytest -q"):
+            self.assertFalse(cd.SERVER.search(c), c)
 
     def test_skips(self):
         for kw in ({"entrypoint": "sdk-cli"}, {"pid": 99999999}, {"kind": "bg"}):
