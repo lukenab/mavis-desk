@@ -1,0 +1,91 @@
+# M.A.V.I.S.
+
+**Mini Assistant for Viewing Intelligent Sessions**: a tiny ESP32-S3 desk assistant that tracks your Claude Code limits and tells you when Claude needs you.
+
+![Simulated screens with sample data](docs/preview.png)
+
+*Simulated screens with sample data. The on-screen language is Vietnamese.*
+
+## Features
+
+- **Usage limits**: 5-hour and weekly usage, with time left until each reset. The white marker shows how much of the window has passed; if the bar is ahead of it, you are using your limit faster than an even pace.
+- **Current work**: up to four Claude Code sessions with their state, current action, and plan progress
+- **Alerts**: on-screen notice when Claude needs you, when a job finishes, and when usage reaches 80% or 95%. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
+- **Mascot**: its face follows the current state; tap it for a short summary
+- **Touch settings**: brightness, LED, screen flip, and usage refresh
+
+## Hardware
+
+LCDWIKI **ES3C28P**: ESP32-S3 N16R8 (16 MB flash, 8 MB PSRAM), 2.8" 320×240 ILI9341V display, FT6336G capacitive touch.
+
+| Function | GPIO |
+| --- | --- |
+| LCD CS / DC / MOSI / SCK / MISO / backlight | 10 / 46 / 11 / 12 / 13 / 45 |
+| Touch SDA / SCL / RST / INT | 16 / 15 / 18 / 17 |
+| RGB LED / BOOT button | 42 / 0 |
+
+## How it works
+
+```text
+Claude Code ──► bridge/mavis.py (Python on your PC) ──USB serial──► ESP32-S3
+```
+
+| Data | Source |
+| --- | --- |
+| Usage limits | `claude -p "/usage"`, every 2 minutes, without calling a model. If a call ever does reach a model, the bridge stops polling. |
+| Sessions | Read-only access to `~/.claude/sessions` and the session transcripts |
+
+## Quick start
+
+You need Windows, Python 3.10+, [PlatformIO](https://platformio.org/install/cli), and Claude Code signed in with a subscription.
+
+```powershell
+pip install -r bridge/requirements.txt
+python -m platformio run -t upload
+python bridge/mavis.py
+```
+
+`python bridge/mavis.py --dry-run` prints the data without a board. Double-clicking `start-mavis.bat` also starts the bridge.
+
+### Start with Windows
+
+```powershell
+pwsh -NoProfile -File tools/install-autostart.ps1
+```
+
+This adds a `MAVIS` shortcut to your Startup folder and starts the bridge hidden. Delete the shortcut (`Win+R`, `shell:startup`) to turn it off. The log is `bridge/mavis.log`.
+
+## Controls
+
+| Action | Result |
+| --- | --- |
+| Tap a tab, swipe sideways, or press BOOT | Change page |
+| Tap the mascot | Show a short summary |
+| Tap a session | Open its details |
+
+## Troubleshooting
+
+- **Upload fails or the port is busy**: only one program can use the USB port. End the `pythonw.exe` process running `mavis.py` in Task Manager, then upload again.
+- **Colors look inverted or swapped**: change `LCD_INVERT` or `LCD_RGB_ORDER` in `src/config.h`.
+- **"Mất kết nối" (disconnected)**: check the USB cable and that the bridge is running.
+
+## Privacy and limitations
+
+- Session names and activity go only over the USB cable. The bridge itself makes no network requests; the `claude` command contacts Anthropic to read your usage.
+- Session files are an internal Claude Code format and may change in any update.
+- Only Claude Code sessions on this PC appear, not claude.ai chats or cloud sessions.
+- Tested only on Windows 11.
+
+## Development
+
+```powershell
+python -m unittest discover -s bridge
+python tools/make_fonts.py                        # regenerate src/fonts.h
+python tools/make_preview.py docs/preview.png     # needs Pillow
+```
+
+## License
+
+Code: [MIT](LICENSE). Embedded glyphs: Cascadia Mono, under [its own license](licenses/CascadiaMono.txt).
+
+This is an independent project, not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic.

@@ -1,0 +1,56 @@
+# Vẽ docs/preview.png: mô phỏng tay src/ui.cpp (cùng toạ độ, cùng font) với dữ liệu mẫu.
+# Sửa LoginPage.tsx thì phải sửa cả file này.
+# python tools/make_preview.py docs/preview.png
+import sys
+from PIL import Image, ImageDraw, ImageFont
+def F(sz,w):
+    f=ImageFont.truetype(r"C:\Windows\Fonts\CascadiaMono.ttf",sz); f.set_variation_by_axes([w]); return f
+f12,f15,f26=(F(12,400),7),(F(15,600),9),(F(26,700),15)
+BG,CARD,LINE,TEXT,DIM,CORAL,GREEN,AMBER,RED,DARK='#12151A','#1F242C','#39414D','#F2EFE8','#9AA3AF','#E07B56','#6CC49A','#F2B84B','#F0635A','#23130D'
+class S:
+    def __init__(s): s.i=Image.new('RGB',(320,240),BG); s.d=ImageDraw.Draw(s.i)
+    def rr(s,x,y,w,h,r,c,o=None): s.d.rounded_rectangle((x,y,x+w-1,y+h-1),r,fill=c,outline=o)
+    def put(s,f,x,y,c,t,mw=320):
+        n=mw//f[1]
+        if len(t)>n: t=t[:n-1]+'…'
+        for k,ch in enumerate(t): s.d.text((x+k*f[1],y),ch,font=f[0],fill=c)
+    def R(s,f,r,y,c,t): s.put(f,r-len(t)*f[1],y,c,t)
+    def C(s,f,x,y,c,t): s.put(f,x-len(t)*f[1]//2,y,c,t)
+    def wrap(s,f,x,y,mw,ln,lh,c,t):
+        n=mw//f[1]
+        for i in range(ln):
+            if not t: return
+            if i==ln-1 or len(t)<=n: return s.put(f,x,y,c,t,mw)
+            k=t.rfind(' ',0,n+1); k=k if k>0 else n
+            s.put(f,x,y,c,t[:k]); t=t[k:].lstrip(); y+=lh
+    def head(s,t): s.d.ellipse((9,12,17,20),fill=GREEN); s.put(f15,24,7,TEXT,t); s.R(f15,311,7,TEXT,'12:57')
+    def nav(s,p):
+        s.d.line((0,210,320,210),fill=LINE)
+        for i,n in enumerate(['Chính','Công việc','Cài đặt']):
+            cx=320*(2*i+1)//6
+            if i==p: s.d.rectangle((cx-32,210,cx+31,212),fill=CORAL)
+            s.C(f12,cx,219,TEXT if i==p else DIM,n)
+    def prog(s,x,y,w,a,b,c):
+        t=f'{a}/{b}'; bw=w-len(t)*7-8; s.rr(x,y+5,bw,5,2,LINE); s.rr(x,y+5,bw*a//b,5,2,c); s.R(f12,x+w,y,DIM,t)
+    def mas(s,cx,cy,wait):
+        b=AMBER if wait else CORAL; arm=-12 if wait else 3
+        s.rr(cx-22,cy+24,9,11,3,b); s.rr(cx+13,cy+24,9,11,3,b); s.rr(cx-40,cy+1+arm,12,9,4,b); s.rr(cx+28,cy+1+(arm if wait else -arm),12,9,4,b); s.rr(cx-32,cy-27,64,54,14,b)
+        for q in(-1,1): s.rr(cx+q*14+(0 if wait else 3)-4,cy-12,8,16 if wait else 13,4,DARK)
+        s.d.ellipse((cx-4,cy+10,cx+4,cy+18),fill=DARK) if wait else s.rr(cx-6,cy+11,12,3,1,DARK)
+    def card(s,x,l,p,left,frac):
+        s.rr(x,126,148,76,8,CARD); s.put(f12,x+10,133,DIM,l); s.put(f26,x+10,148,TEXT,f'{p}%'); s.rr(x+10,185,128,8,4,LINE)
+        s.rr(x+10,185,128*p//100,8,4,CORAL if p<80 else AMBER); s.R(f12,x+138,133,DIM,'còn '+left); mx=x+10+int(128*frac); s.d.rectangle((mx-1,181,mx,196),fill=TEXT)
+    def btn(s,x,y,w,t,on=0): s.rr(x,y,w,32,7,CORAL if on else LINE); s.C(f12,x+w//2,y+8,DARK if on else TEXT,t)
+def home(wait=0):
+    s=S(); s.head('M.A.V.I.S.'); s.mas(54,76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
+    s.wrap(f12,106,74,206,2,15,DIM,'Chạy lệnh: Chạy toàn bộ test của trang đăng nhập'); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',21,'4g29',.1); s.card(164,'Tuần',82,'6n23g',.6); s.nav(0); return s
+a=home(); b=S(); b.head('Công việc (4)')
+for i,(n,t,ac,c) in enumerate([('Rà soát lỗi thanh toán của cửa hàng','15p','Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub',AMBER),('Thêm trang đăng nhập cho web','6p','Sửa LoginPage.tsx',CORAL),('Viết tài liệu API','1g05','Đã xong, chờ việc mới',GREEN),('Dọn dẹp cơ sở dữ liệu','2n3g','Đã xong, chờ việc mới',GREEN)]):
+    y=34+i*43; b.rr(8,y,304,39,7,CARD); b.rr(8,y,5,39,2,c); b.put(f12,22,y+4,TEXT,n,278-len(t)*7); b.R(f12,304,y+4,DIM,t); b.put(f12,22,y+20,AMBER if c==AMBER else DIM,ac,282)
+b.nav(1)
+e=S(); e.head('< Quay lại'); e.put(f15,12,36,CORAL,'Đang làm việc'); e.R(f12,308,38,DIM,'6p'); e.wrap(f12,12,60,296,2,16,TEXT,'Rà soát lỗi thanh toán của cửa hàng cho nhóm'); e.put(f12,12,96,DIM,'demo-shop · Opus 5.6'); e.rr(8,116,304,62,8,CARD); e.wrap(f12,18,123,284,3,17,TEXT,'Chạy lệnh: Chạy toàn bộ test thanh toán rồi so kết quả với bản đang chạy trước khi sửa tiếp'); e.prog(12,187,296,4,5,CORAL); e.nav(1)
+c=S(); c.head('Cài đặt'); c.put(f12,14,46,TEXT,'Độ sáng'); c.btn(130,38,44,'-'); c.C(f15,217,44,TEXT,'78%'); c.btn(260,38,48,'+'); c.put(f12,14,88,TEXT,'Đèn báo'); c.btn(208,80,100,'Bật',1); c.put(f12,14,130,TEXT,'Hướng màn hình'); c.btn(208,122,100,'Lật ngược'); c.put(f12,14,172,TEXT,'Hạn mức: 1p trước'); c.btn(208,164,100,'Cập nhật'); c.nav(2)
+d=home(1); d.rr(12,48,296,122,10,BG); d.rr(13,49,294,120,10,CARD,AMBER); d.put(f15,26,60,AMBER,'Claude cần cậu'); d.wrap(f12,26,86,268,3,17,TEXT,'Rà soát lỗi thanh toán: Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub'); d.R(f12,296,146,DIM,'Chạm để đóng')
+L=[a,b,e,d,c,home(1)]; o=Image.new('RGB',(2*3*328+8,2*2*248+8),'#6b7280')
+for i,s in enumerate(L): o.paste(s.i.resize((640,480),0),(8+(i%3)*656,8+(i//3)*496))
+o.save(sys.argv[1])
