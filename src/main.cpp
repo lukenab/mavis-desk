@@ -1,0 +1,121 @@
+#include <Arduino.h>
+#include <Preferences.h>
+
+#include "config.h"
+#include "display.h"
+#include "model.h"
+#include "ui.h"
+
+LGFX lcd;
+LGFX_Sprite canvas(&lcd);
+static Preferences prefs;
+
+static void applySettings() {
+  lcd.setRotation(ui::settings.rotation);
+  lcd.setBrightness(ui::settings.bright);
+  prefs.putUChar("bright", ui::settings.bright);
+  prefs.putUChar("rot", ui::settings.rotation);
+  prefs.putBool("led", ui::settings.led);
+}
+
+static void fatal(const char* msg) {
+  lcd.fillScreen(0);
+  lcd.setTextColor(0xF800);
+  lcd.drawString(msg, 4, 4);
+  while (true) delay(1000);
+}
+
+// Chạm = nhấc tay gần chỗ đặt xuống; vuốt = kéo ngang trên 50 px
+static void pollTouch() {
+  static bool down = false;
+  static int x0, y0, x1, y1;
+  static uint32_t lastMs = 0;
+  int32_t x, y;
+  if (lcd.getTouch(&x, &y)) {
+    if (!down) {
+      x0 = x;
+      y0 = y;
+      down = true;
+    }
+    x1 = x;
+    y1 = y;
+    lastMs = millis();
+  } else if (down && millis() - lastMs > 60) {
+    down = false;
+    const int dx = x1 - x0, dy = y1 - y0;
+    if (abs(dx) > 50 && abs(dx) > abs(dy) * 2) ui::swipe(dx < 0 ? 1 : -1);
+    else if (abs(dx) < 20 && abs(dy) < 20) ui::tap(x0, y0);
+  }
+}
+
+static void pollButton() {  // nút BOOT: sang trang kế
+  static bool stable = true, last = true;
+  static uint32_t ms = 0;
+  const bool raw = digitalRead(PIN_BOOT_BUTTON);
+  if (raw != last) {
+    last = raw;
+    ms = millis();
+  }
+  if (raw != stable && millis() - ms > 40) {
+    stable = raw;
+    if (!stable) ui::nextPage();
+  }
+}
+
+static void updateLed(float t) {
+  uint8_t r = 0, g = 0, b = 0;
+  if (ui::settings.led && link_usb::online()) {
+    if (ui::attention()) {
+      if (fmodf(t, 1.f) < 0.5f) r = 40, g = 18;
+    } else if (model.notice.kind == 'D' && millis() - model.notice.ms < 5000) {
+      g = (uint8_t)(20 + 15 * sinf(t * 6.f));
+    } else if (model.jobCount && model.jobs[0].state == JOB_BUSY) {
+      const float k = 0.5f + 0.5f * sinf(t * 2.f);
+      r = (uint8_t)(2 + 10 * k);
+      g = (uint8_t)(1 + 3 * k);
+    }
+  }
+  static uint32_t prev = 0xFFFFFFFF;
+  const uint32_t now = (uint32_t)r << 16 | g << 8 | b;
+  if (now != prev) neopixelWrite(PIN_RGB_LED, r, g, b);
+  prev = now;
+}
+
+void setup() {
+  link_usb::init();
+  pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
+
+  // Reset chip cảm ứng trước khi khởi tạo I2C
+  pinMode(PIN_TOUCH_RST, OUTPUT);
+  digitalWrite(PIN_TOUCH_RST, LOW);
+  delay(10);
+  digitalWrite(PIN_TOUCH_RST, HIGH);
+  delay(50);
+
+  lcd.init();
+  prefs.begin("mavis", false);
+  ui::settings.bright = max<uint8_t>(15, prefs.getUChar("bright", BACKLIGHT_LEVEL));
+  ui::settings.rotation = prefs.getUChar("rot", DEFAULT_ROTATION) == 3 ? 3 : 1;
+  ui::settings.led = prefs.getBool("led", true);
+  lcd.setRotation(ui::settings.rotation);
+  lcd.fillScreen(0);
+  lcd.setBrightness(ui::settings.bright);
+
+  canvas.setColorDepth(16);
+  canvas.setPsram(true);
+  if (!canvas.createSprite(320, 240)) fatal("Khong tao duoc khung hinh");
+  ui::init(applySettings);
+}
+
+void loop() {
+  const uint32_t start = millis();
+  const float t = start / 1000.f;
+  link_usb::poll();
+  pollTouch();
+  pollButton();
+  ui::draw(canvas, t);
+  canvas.pushSprite(0, 0);
+  updateLed(t);
+  const uint32_t spent = millis() - start;
+  if (spent < 1000 / TARGET_FPS) delay(1000 / TARGET_FPS - spent);
+}

@@ -1,0 +1,49 @@
+#pragma once
+#include <Arduino.h>
+
+// Dữ liệu nhận từ cầu nối trên máy tính (bridge/mavis.py)
+enum JobState : uint8_t { JOB_IDLE = 0, JOB_BUSY = 1, JOB_WAITING = 2 };
+
+struct Job {
+  char id[12];
+  JobState state;
+  uint32_t elapsed;  // giây, tính tại thời điểm rxMs
+  int step, total;
+  char name[200], project[100], activity[350], model[24];
+};
+
+struct Usage {
+  bool valid;
+  int pct;         // -1 = không có số liệu
+  uint32_t reset;  // epoch, 0 = không rõ
+};
+
+struct Notice {
+  char kind;  // 'W' chờ cậu, 'D' xong việc, 'L' hạn mức, 0 = không có
+  char title[100], text[350];
+  uint32_t ms;
+};
+
+constexpr int MAX_JOBS = 4;
+
+struct Model {
+  Job jobs[MAX_JOBS];
+  int jobCount, jobTotal;
+  Usage five, week;
+  uint32_t usageAge, usageMs;
+  uint32_t epoch, epochMs;
+  int32_t tz;
+  uint32_t rxMs;  // lần cuối nhận trọn một gói, 0 = chưa từng
+  Notice notice;
+};
+
+extern Model model;
+
+inline uint32_t nowEpoch() { return model.epoch ? model.epoch + (millis() - model.epochMs) / 1000 : 0; }
+
+namespace link_usb {
+void init();
+void poll();
+bool online();
+void requestRefresh();
+}  // namespace link_usb

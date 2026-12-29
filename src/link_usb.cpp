@@ -1,0 +1,99 @@
+#include "config.h"
+#include "model.h"
+
+Model model = {};
+
+namespace link_usb {
+namespace {
+char line[1200];
+size_t len = 0;
+bool overflow = false;
+Job incoming[MAX_JOBS];  // gom đủ gói rồi mới thay, tránh màn hình hiện nửa cũ nửa mới
+int inCount = 0, inTotal = 0;
+
+void copy(char* dst, size_t n, const char* src) {
+  if (strlcpy(dst, src, n) >= n) {  // cắt trúng giữa ký tự UTF-8 thì bỏ byte thừa
+    size_t i = strlen(dst);
+    while (i > 0 && (dst[i - 1] & 0xC0) == 0x80) i--;
+    if (i > 0 && (dst[i - 1] & 0x80)) i--;
+    dst[i] = 0;
+  }
+}
+#define COPY(dst, src) copy(dst, sizeof(dst), src)
+
+void handle(char* s) {
+  char* f[12];
+  int n = 0;
+  f[n++] = s;
+  for (char* p = s; *p && n < 12; p++) {
+    if (*p == '\t') {
+      *p = 0;
+      f[n++] = p + 1;
+    }
+  }
+  if (!strcmp(f[0], "PING")) {
+    Serial.print("HELLO mavis-desk 1\n");
+  } else if (!strcmp(f[0], "T") && n >= 3) {
+    model.epoch = strtoul(f[1], nullptr, 10);
+    model.tz = atol(f[2]);
+    model.epochMs = millis();
+  } else if (!strcmp(f[0], "U") && n >= 6) {
+    model.five = {true, atoi(f[1]), (uint32_t)strtoul(f[2], nullptr, 10)};
+    model.week = {true, atoi(f[3]), (uint32_t)strtoul(f[4], nullptr, 10)};
+    model.usageAge = strtoul(f[5], nullptr, 10);
+    model.usageMs = millis();
+  } else if (!strcmp(f[0], "B") && n >= 3) {
+    inCount = constrain(atoi(f[1]), 0, MAX_JOBS);
+    inTotal = atoi(f[2]);
+    memset(incoming, 0, sizeof(incoming));
+  } else if (!strcmp(f[0], "S") && n >= 11) {
+    const int i = atoi(f[1]);
+    if (i < 0 || i >= MAX_JOBS) return;
+    Job& j = incoming[i];
+    COPY(j.id, f[2]);
+    j.state = (JobState)constrain(atoi(f[3]), 0, 2);
+    j.elapsed = strtoul(f[4], nullptr, 10);
+    j.step = atoi(f[5]);
+    j.total = atoi(f[6]);
+    COPY(j.name, f[7]);
+    COPY(j.project, f[8]);
+    COPY(j.activity, f[9]);
+    COPY(j.model, f[10]);
+  } else if (!strcmp(f[0], "E")) {
+    memcpy(model.jobs, incoming, sizeof(incoming));
+    model.jobCount = inCount;
+    model.jobTotal = inTotal;
+    model.rxMs = millis() | 1;
+  } else if (!strcmp(f[0], "N") && n >= 4) {
+    model.notice.kind = f[1][0];
+    COPY(model.notice.title, f[2]);
+    COPY(model.notice.text, f[3]);
+    model.notice.ms = millis();
+  }
+}
+}  // namespace
+
+void init() {
+  Serial.setRxBufferSize(8192);
+  Serial.begin(115200);
+  Serial.setTxTimeoutMs(5);  // không treo giao diện khi máy tính không đọc cổng
+}
+
+void poll() {
+  while (Serial.available() > 0) {
+    const char c = (char)Serial.read();
+    if (c == '\n') {
+      line[len] = 0;
+      if (len && !overflow) handle(line);
+      len = 0;
+      overflow = false;
+    } else if (c != '\r') {
+      if (len < sizeof(line) - 1) line[len++] = c;
+      else overflow = true;
+    }
+  }
+}
+
+bool online() { return model.rxMs && millis() - model.rxMs < LINK_TIMEOUT_MS; }
+void requestRefresh() { Serial.print("REFRESH\n"); }
+}  // namespace link_usb

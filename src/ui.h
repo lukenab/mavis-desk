@@ -1,0 +1,18 @@
+#pragma once
+#include "display.h"
+
+namespace ui {
+struct Settings {
+  uint8_t bright;
+  uint8_t rotation;  // 1 hoặc 3
+  bool led;
+};
+extern Settings settings;
+
+void init(void (*onSettings)());  // onSettings: áp dụng và lưu cài đặt
+void tap(int x, int y);
+void swipe(int dir);  // +1 trang sau, -1 trang trước
+void nextPage();
+void draw(LGFX_Sprite& g, float t);
+bool attention();  // có phiên đang chờ cậu
+}  // namespace ui

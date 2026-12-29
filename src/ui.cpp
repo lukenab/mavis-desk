@@ -1,0 +1,412 @@
+#include "ui.h"
+
+#include "fonts.h"
+#include "model.h"
+
+namespace ui {
+Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true};
+
+namespace {
+constexpr uint16_t rgb(uint32_t c) {
+  return (uint16_t)(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F));
+}
+constexpr uint16_t BG = rgb(0x12151A), CARD = rgb(0x1F242C), LINE = rgb(0x39414D), TEXT = rgb(0xF2EFE8),
+                   DIM = rgb(0x9AA3AF), CORAL = rgb(0xE07B56), GREEN = rgb(0x6CC49A), AMBER = rgb(0xF2B84B),
+                   RED = rgb(0xF0635A), DARK = rgb(0x23130D);
+constexpr int W = 320, NAV_Y = 210;
+
+struct Font {
+  lgfx::PointerWrapper data;
+  lgfx::VLWfont vlw;
+  int adv;
+};
+Font f12, f15, f26;
+
+void loadFont(Font& f, const uint8_t* p, size_t n, int adv) {
+  f.data.set(p, n);
+  f.vlw.loadFont(&f.data);
+  f.adv = adv;
+}
+
+enum Page { HOME, JOBS, SETUP, PAGE_COUNT };
+int page = HOME;
+char detailId[12] = "";  // đang xem chi tiết phiên nào
+uint32_t speechMs = 0, refreshMs = 0;
+int speechIdx = 0;
+void (*notifySettings)() = nullptr;
+
+// ---- chữ: font đơn cách nên bề rộng = số ký tự * adv ----
+int glyphs(const char* s) {
+  int n = 0;
+  for (; *s; s++) n += (*s & 0xC0) != 0x80;
+  return n;
+}
+const char* skip(const char* s, int n) {
+  while (*s && n > 0) {
+    s++;
+    while ((*s & 0xC0) == 0x80) s++;
+    n--;
+  }
+  return s;
+}
+void put(LGFX_Sprite& g, Font& f, int x, int y, uint16_t color, const char* s, int maxW = W) {
+  const int fit = maxW / f.adv;
+  g.setFont(&f.vlw);
+  g.setTextColor(color);
+  if (glyphs(s) <= fit) {
+    g.drawString(s, x, y);
+  } else {
+    String cut(s);
+    cut.remove(skip(s, fit - 1) - s);
+    cut += "…";
+    g.drawString(cut, x, y);
+  }
+}
+void putRight(LGFX_Sprite& g, Font& f, int right, int y, uint16_t c, const char* s) {
+  put(g, f, right - glyphs(s) * f.adv, y, c, s);
+}
+void putCenter(LGFX_Sprite& g, Font& f, int cx, int y, uint16_t c, const char* s) {
+  put(g, f, cx - glyphs(s) * f.adv / 2, y, c, s);
+}
+// Xuống dòng theo từ, dòng cuối bị dài thì thêm "…"
+void wrap(LGFX_Sprite& g, Font& f, int x, int y, int maxW, int lines, int lh, uint16_t c, const char* s) {
+  const int fit = maxW / f.adv;
+  for (int i = 0; i < lines && *s; i++, y += lh) {
+    if (i == lines - 1 || glyphs(s) <= fit) {
+      put(g, f, x, y, c, s, maxW);
+      return;
+    }
+    const char* hard = skip(s, fit);
+    const char* cut = hard;
+    while (cut > s && *cut != ' ') cut--;
+    if (cut == s) cut = hard;
+    String part(s);
+    part.remove(cut - s);
+    put(g, f, x, y, c, part.c_str(), maxW);
+    s = cut;
+    while (*s == ' ') s++;
+  }
+}
+
+String span(uint32_t sec) {
+  const uint32_t m = sec / 60, h = m / 60, d = h / 24;
+  char b[24];
+  if (d) snprintf(b, sizeof(b), "%un%ug", (unsigned)d, (unsigned)(h % 24));
+  else if (h) snprintf(b, sizeof(b), "%ug%02u", (unsigned)h, (unsigned)(m % 60));
+  else snprintf(b, sizeof(b), "%up", (unsigned)m);
+  return b;
+}
+uint32_t elapsed(const Job& j) { return j.elapsed + (millis() - model.rxMs) / 1000; }
+
+const char* stateName(JobState s) {
+  return s == JOB_WAITING ? "Cần cậu xem" : s == JOB_BUSY ? "Đang làm việc" : "Đang rảnh";
+}
+uint16_t stateColor(JobState s) { return s == JOB_WAITING ? AMBER : s == JOB_BUSY ? CORAL : GREEN; }
+uint16_t usageColor(int p) { return p >= 95 ? RED : p >= 80 ? AMBER : CORAL; }
+
+const Job* findDetail() {
+  for (int i = 0; i < model.jobCount; i++)
+    if (!strcmp(model.jobs[i].id, detailId)) return &model.jobs[i];
+  return nullptr;
+}
+
+// ---- thành phần ----
+void header(LGFX_Sprite& g, const char* title) {
+  g.fillCircle(13, 16, 4, link_usb::online() ? GREEN : RED);
+  put(g, f15, 24, 7, TEXT, title, 230);
+  char b[8] = "--:--";
+  if (const uint32_t e = nowEpoch()) {
+    const uint32_t s = (uint32_t)((int64_t)e + model.tz) % 86400;
+    snprintf(b, sizeof(b), "%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60));
+  }
+  putRight(g, f15, 311, 7, TEXT, b);
+}
+
+void nav(LGFX_Sprite& g) {
+  static const char* names[PAGE_COUNT] = {"Chính", "Công việc", "Cài đặt"};
+  g.drawFastHLine(0, NAV_Y, W, LINE);
+  for (int i = 0; i < PAGE_COUNT; i++) {
+    const int cx = W * (2 * i + 1) / 6;
+    if (i == page) g.fillRect(cx - 32, NAV_Y, 64, 3, CORAL);
+    putCenter(g, f12, cx, NAV_Y + 9, i == page ? TEXT : DIM, names[i]);
+  }
+}
+
+void progress(LGFX_Sprite& g, int x, int y, int w, const Job& j) {
+  if (j.total <= 0) return;
+  char b[24];
+  snprintf(b, sizeof(b), "%d/%d", j.step, j.total);
+  const int bw = w - glyphs(b) * f12.adv - 8;
+  g.fillRoundRect(x, y + 5, bw, 5, 2, LINE);
+  const int fill = bw * constrain(j.step, 0, j.total) / j.total;
+  if (fill > 4) g.fillRoundRect(x, y + 5, fill, 5, 2, stateColor(j.state));
+  putRight(g, f12, x + w, y, DIM, b);
+}
+
+// Linh vật: nét mặt đổi theo trạng thái
+void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t) {  // mood: JobState, 3 = mất kết nối
+  const uint16_t body = mood == 3 ? DIM : mood == JOB_WAITING ? AMBER : CORAL;
+  const int bob = mood == 3 ? 0 : (int)roundf(sinf(t * (mood == JOB_IDLE ? 1.5f : 4.f)) * 2.f);
+  cy += bob;
+  g.fillRoundRect(cx - 22, cy + 24, 9, 11, 3, body);
+  g.fillRoundRect(cx + 13, cy + 24, 9, 11, 3, body);
+  const int arm = mood == JOB_BUSY ? (int)(sinf(t * 10.f) * 4.f) : mood == JOB_WAITING ? -12 : 0;
+  g.fillRoundRect(cx - 40, cy + 1 + arm, 12, 9, 4, body);
+  g.fillRoundRect(cx + 28, cy + 1 - (mood == JOB_BUSY ? arm : -arm), 12, 9, 4, body);
+  g.fillRoundRect(cx - 32, cy - 27, 64, 54, 14, body);
+  const bool blink = fmodf(t, 3.7f) < 0.13f;
+  const int look = mood == JOB_BUSY ? (int)(sinf(t * 1.7f) * 5.f) : 0;
+  for (int s = -1; s <= 1; s += 2) {
+    const int ex = cx + s * 14 + look, ey = cy - 5;
+    if (mood == 3) {
+      g.drawWideLine(ex - 4, ey - 4, ex + 4, ey + 4, 1.5f, DARK);
+      g.drawWideLine(ex - 4, ey + 4, ex + 4, ey - 4, 1.5f, DARK);
+    } else if (mood == JOB_IDLE || blink) {
+      g.fillRoundRect(ex - 5, ey, 11, 3, 1, DARK);
+    } else {
+      g.fillRoundRect(ex - 4, ey - 7, 8, mood == JOB_WAITING ? 16 : 13, 4, DARK);
+    }
+  }
+  if (mood == JOB_WAITING) g.fillCircle(cx, cy + 14, 4, DARK);
+  else if (mood != 3) g.fillRoundRect(cx - 6, cy + 11, 12, 3, 1, DARK);
+}
+
+void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_t window) {
+  constexpr int Y = 126, CW = 148, H = 76, BW = CW - 20;
+  g.fillRoundRect(x, Y, CW, H, 8, CARD);
+  put(g, f12, x + 10, Y + 7, DIM, label);
+  if (!u.valid || u.pct < 0) {
+    put(g, f26, x + 10, Y + 22, DIM, "--");
+    g.fillRoundRect(x + 10, Y + 59, BW, 8, 4, LINE);
+    return;
+  }
+  const uint32_t now = nowEpoch();
+  char b[8];
+  snprintf(b, sizeof(b), "%d%%", u.pct);
+  put(g, f26, x + 10, Y + 22, TEXT, b);
+  g.fillRoundRect(x + 10, Y + 59, BW, 8, 4, LINE);
+  const int fill = BW * constrain(u.pct, 0, 100) / 100;
+  if (fill > 0) g.fillRoundRect(x + 10, Y + 59, max(fill, 4), 8, min(4, max(fill, 4) / 2), usageColor(u.pct));
+  if (!u.reset || !now) return;
+  if (u.reset <= now) {
+    putRight(g, f12, x + CW - 10, Y + 7, GREEN, "vừa làm mới");
+    return;
+  }
+  const uint32_t left = u.reset - now;
+  putRight(g, f12, x + CW - 10, Y + 7, DIM, ("còn " + span(left)).c_str());
+  if (left < window) {  // vạch: thời gian của chu kỳ đã trôi tới đâu
+    const int mx = x + 10 + (int)((uint64_t)BW * (window - left) / window);
+    g.fillRect(mx - 1, Y + 55, 2, 16, TEXT);
+  }
+}
+
+String speech() {
+  if (!model.five.valid) return "Tui đang chờ số liệu hạn mức từ máy tính.";
+  char b[160];
+  const int l5 = 100 - max(0, model.five.pct), lw = 100 - max(0, model.week.pct);
+  if (speechIdx % 2 == 0) {
+    snprintf(b, sizeof(b), "Khung 5 giờ còn %d%%, tuần này còn %d%%.", l5, lw);
+  } else {
+    int busy = 0;
+    for (int i = 0; i < model.jobCount; i++) busy += model.jobs[i].state != JOB_IDLE;
+    snprintf(b, sizeof(b), "Có %d phiên đang mở, %d phiên đang chạy.", model.jobTotal, busy);
+  }
+  return b;
+}
+
+void drawHome(LGFX_Sprite& g, float t) {
+  header(g, "M.A.V.I.S.");
+  const bool on = link_usb::online();
+  const Job* j = model.jobCount ? &model.jobs[0] : nullptr;
+  mascot(g, 54, 76, !on ? 3 : j ? j->state : JOB_IDLE, t);
+  constexpr int X = 106, TW = 206;
+  if (speechMs && millis() - speechMs < 5000) {
+    g.fillRoundRect(X - 6, 40, TW + 10, 72, 8, CARD);
+    g.fillTriangle(X - 6, 66, X - 6, 80, X - 13, 73, CARD);
+    wrap(g, f12, X + 4, 50, TW - 10, 3, 18, TEXT, speech().c_str());
+  } else if (!on) {
+    put(g, f15, X, 42, RED, "Mất kết nối", TW);
+    wrap(g, f12, X, 66, TW, 3, 16, DIM, "Cậu cắm cáp USB và chạy cầu nối trên máy tính nhé.");
+  } else if (!j) {
+    put(g, f15, X, 42, GREEN, "Đang rảnh", TW);
+    wrap(g, f12, X, 66, TW, 3, 16, DIM, "Chưa có phiên Claude nào đang mở.");
+  } else {
+    put(g, f15, X, 36, stateColor(j->state), stateName(j->state), TW);
+    put(g, f12, X, 57, TEXT, j->name, TW);
+    wrap(g, f12, X, 74, TW, 2, 15, DIM, j->activity);
+    progress(g, X, 106, TW, *j);
+  }
+  usageCard(g, 8, "5 giờ", model.five, 5 * 3600);
+  usageCard(g, 164, "Tuần", model.week, 7 * 86400);
+}
+
+constexpr int ROW_Y = 34, ROW_H = 43;
+
+void drawJobs(LGFX_Sprite& g) {
+  if (detailId[0]) {
+    const Job* j = findDetail();
+    if (j) {
+      header(g, "< Quay lại");
+      put(g, f15, 12, 36, stateColor(j->state), stateName(j->state));
+      putRight(g, f12, 308, 38, DIM, span(elapsed(*j)).c_str());
+      wrap(g, f12, 12, 60, 296, 2, 16, TEXT, j->name);
+      put(g, f12, 12, 96, DIM, (String(j->project) + (j->model[0] ? " · " : "") + j->model).c_str(), 296);
+      g.fillRoundRect(8, 116, 304, 62, 8, CARD);
+      wrap(g, f12, 18, 123, 284, 3, 17, TEXT, j->activity);
+      progress(g, 12, 187, 296, *j);
+      return;
+    }
+    detailId[0] = 0;  // phiên đã đóng
+  }
+  char title[40];
+  snprintf(title, sizeof(title), "Công việc (%d)", model.jobTotal);
+  header(g, title);
+  if (!model.jobCount) {
+    putCenter(g, f12, W / 2, 110, DIM, "Chưa có phiên Claude nào đang mở.");
+    return;
+  }
+  for (int i = 0; i < model.jobCount; i++) {
+    const Job& j = model.jobs[i];
+    const int y = ROW_Y + i * ROW_H;
+    g.fillRoundRect(8, y, 304, ROW_H - 4, 7, CARD);
+    g.fillRoundRect(8, y, 5, ROW_H - 4, 2, stateColor(j.state));
+    const String tm = span(elapsed(j));
+    put(g, f12, 22, y + 4, TEXT, j.name, 278 - (int)tm.length() * f12.adv);
+    putRight(g, f12, 304, y + 4, DIM, tm.c_str());
+    put(g, f12, 22, y + 20, j.state == JOB_WAITING ? AMBER : DIM, j.activity, 282);
+  }
+}
+
+void button(LGFX_Sprite& g, int x, int y, int w, const char* s, bool on = false) {
+  g.fillRoundRect(x, y, w, 32, 7, on ? CORAL : LINE);
+  putCenter(g, f12, x + w / 2, y + 8, on ? DARK : TEXT, s);
+}
+
+void drawSetup(LGFX_Sprite& g) {
+  header(g, "Cài đặt");
+  put(g, f12, 14, 46, TEXT, "Độ sáng");
+  button(g, 130, 38, 44, "-");
+  char b[40];
+  snprintf(b, sizeof(b), "%d%%", settings.bright * 100 / 255);
+  putCenter(g, f15, 217, 44, TEXT, b);
+  button(g, 260, 38, 48, "+");
+  put(g, f12, 14, 88, TEXT, "Đèn báo");
+  button(g, 208, 80, 100, settings.led ? "Bật" : "Tắt", settings.led);
+  put(g, f12, 14, 130, TEXT, "Hướng màn hình");
+  button(g, 208, 122, 100, "Lật ngược");
+  if (model.five.valid)
+    snprintf(b, sizeof(b), "Hạn mức: %s trước",
+             span(model.usageAge + (millis() - model.usageMs) / 1000).c_str());
+  else
+    strcpy(b, "Hạn mức: chưa có");
+  put(g, f12, 14, 172, TEXT, b);
+  button(g, 208, 164, 100, refreshMs && millis() - refreshMs < 4000 ? "Đang đọc…" : "Cập nhật");
+}
+
+bool noticeVisible() {
+  const Notice& n = model.notice;
+  if (!n.kind) return false;
+  const uint32_t age = millis() - n.ms;
+  if (n.kind == 'W') return age < 1500 || attention();  // giữ tới khi cậu xử lý hoặc chạm
+  return age < 10000;
+}
+
+void drawNotice(LGFX_Sprite& g) {
+  const Notice& n = model.notice;
+  const uint16_t c = n.kind == 'D' ? GREEN : AMBER;
+  g.fillRoundRect(12, 48, 296, 122, 10, BG);
+  g.fillRoundRect(14, 50, 292, 118, 9, CARD);
+  g.drawRoundRect(13, 49, 294, 120, 10, c);
+  g.drawRoundRect(14, 50, 292, 118, 9, c);
+  put(g, f15, 26, 60, c, n.title, 270);
+  wrap(g, f12, 26, 86, 268, 3, 17, TEXT, n.text);
+  putRight(g, f12, 296, 146, DIM, "Chạm để đóng");
+}
+
+void changed() {
+  if (notifySettings) notifySettings();
+}
+}  // namespace
+
+bool attention() {
+  if (!link_usb::online()) return false;
+  for (int i = 0; i < model.jobCount; i++)
+    if (model.jobs[i].state == JOB_WAITING) return true;
+  return false;
+}
+
+void init(void (*onSettings)()) {
+  notifySettings = onSettings;
+  loadFont(f12, F12_VLW, sizeof(F12_VLW), F12_ADV);
+  loadFont(f15, F15_VLW, sizeof(F15_VLW), F15_ADV);
+  loadFont(f26, F26_VLW, sizeof(F26_VLW), F26_ADV);
+}
+
+void swipe(int dir) {
+  if (noticeVisible()) {
+    model.notice.kind = 0;
+    return;
+  }
+  detailId[0] = 0;
+  page = constrain(page + dir, 0, PAGE_COUNT - 1);
+}
+
+void nextPage() {
+  model.notice.kind = 0;
+  detailId[0] = 0;
+  page = (page + 1) % PAGE_COUNT;
+}
+
+void tap(int x, int y) {
+  if (noticeVisible()) {
+    model.notice.kind = 0;
+    return;
+  }
+  if (y >= NAV_Y - 4) {
+    page = constrain(x * PAGE_COUNT / W, 0, PAGE_COUNT - 1);
+    detailId[0] = 0;
+    return;
+  }
+  if (page == HOME) {
+    if (y > 32 && y < 122) {
+      if (x < 100) {  // chạm linh vật: nói tóm tắt
+        speechIdx++;
+        speechMs = millis() | 1;
+      } else if (model.jobCount) {
+        strlcpy(detailId, model.jobs[0].id, sizeof(detailId));
+        page = JOBS;
+      }
+    }
+  } else if (page == JOBS) {
+    if (detailId[0]) {
+      if (y < 34) detailId[0] = 0;
+    } else if (y >= ROW_Y) {
+      const int i = (y - ROW_Y) / ROW_H;
+      if (i < model.jobCount) strlcpy(detailId, model.jobs[i].id, sizeof(detailId));
+    }
+  } else {
+    if (y >= 34 && y < 76 && x >= 120) {
+      settings.bright = constrain((int)settings.bright + (x < 217 ? -25 : 25), 15, 255);
+      changed();
+    } else if (x >= 200 && y >= 76 && y < 118) {
+      settings.led = !settings.led;
+      changed();
+    } else if (x >= 200 && y >= 118 && y < 160) {
+      settings.rotation = settings.rotation == 1 ? 3 : 1;
+      changed();
+    } else if (x >= 200 && y >= 160) {
+      refreshMs = millis() | 1;
+      link_usb::requestRefresh();
+    }
+  }
+}
+
+void draw(LGFX_Sprite& g, float t) {
+  g.fillScreen(BG);
+  if (page == HOME) drawHome(g, t);
+  else if (page == JOBS) drawJobs(g);
+  else drawSetup(g);
+  nav(g);
+  if (noticeVisible()) drawNotice(g);
+}
+}  // namespace ui
