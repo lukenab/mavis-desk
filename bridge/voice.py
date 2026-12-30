@@ -157,12 +157,13 @@ class Voice:
         self.worker, self.link, self.events = Worker(), None, set()
         self.ear, self.quiet_at, self.brain = wake.Ear(self.worker), 0, brain.Brain()
         self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
+        self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
     def attach(self, board):
         """Dùng một Link cho cả lần cắm cáp, để không rơi dòng nào giữa hai lần đọc."""
         if not self.link or self.link.board is not board:
             self.events = set()
-            self.link = Link(board, self.events.add)
+            self.link, self.shown = Link(board, self.events.add), 0
             self.ear.rest()
 
     def overhear(self, board, tick, current):
@@ -171,10 +172,12 @@ class Voice:
             return
         heard = self.ear.poll(self.link)
         rest = wake.called(heard, fold, sound) if heard else None
-        if b"HUSH" in self.events:  # cậu chạm để đóng câu trả lời
+        if self.events & {b"HUSH", b"VOICE CANCEL"}:  # cậu chạm để đóng câu trả lời
             self.follow = 0
+        if not heard:
+            return self.show_next(board)
         if rest is None:
-            if heard and (self.ear.heard_at or time.time()) < self.follow:
+            if (self.ear.heard_at or time.time()) < self.follow:
                 self.follow_up(board, tick, heard, current)
             return
         self.extra = 0
@@ -197,6 +200,14 @@ class Voice:
             print("[gọi tên]", e, flush=True)
         finally:
             self.ear.rest()
+
+    def show_next(self, board):
+        """Cậu vừa cất tiếng hỏi tiếp thì màn hình hiện ngay "Đang nghe cậu" (1), nói xong thì "Đang hiểu" (2), không thì thôi (0)."""
+        ear = self.ear
+        step = 0 if ear.skip or not ear.began or ear.began >= self.follow else 2 if ear.waiting and ear.waiting[0] == "text" else 1
+        if step != self.shown:
+            board.write(b"NEXT\t%d\n" % step)
+            self.shown = step
 
     def hear_again(self, tick, current):
         """Nhận lại câu vừa rồi, lần này có gợi ý tên phiên. None nếu cậu hủy, "" nếu lỗi."""

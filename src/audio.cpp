@@ -148,6 +148,11 @@ void task(void*) {
     if (r.sound == SND_SAY) sayBusy = false;
   }
 }
+void setLevel(float sum) {  // tổng bình phương của 256 mẫu
+  const float v = min(1.f, sqrtf(sqrtf(sum / 256) / 250));  // giọng nói bình thường khoảng 50..250
+  level = max(v, level * 0.8f);
+}
+
 void overhear(int16_t* buf, size_t bytes) {
   size_t got;
   for (int i = 0; i < 6; i++) i2s_read(PORT, buf, bytes, &got, portMAX_DELAY);
@@ -156,10 +161,16 @@ void overhear(int16_t* buf, size_t bytes) {
   while (monOn && !recBusy) {
     i2s_read(PORT, buf, bytes, &got, portMAX_DELAY);
     uint32_t n = ringTotal;
-    for (size_t k = 0; k + 1 < got / 2; k += 2) ring[n++ % RING] = buf[k];
+    float sum = 0;
+    for (size_t k = 0; k + 1 < got / 2; k += 2) {
+      ring[n++ % RING] = buf[k];
+      sum += (float)buf[k] * buf[k];
+    }
     ringTotal = n;
+    setLevel(sum);
   }
   monLive = false;
+  level = 0;
   ringFrom = ringTotal;  // nghe xong là bỏ, không giữ lại tiếng cũ
 }
 
@@ -182,8 +193,7 @@ void recorder(void*) {
         sum += (float)buf[k] * buf[k];
       }
       clipLen = n;
-      const float v = min(1.f, sqrtf(sqrtf(sum / 256) / 250));  // giọng nói bình thường khoảng 50..250
-      level = max(v, level * 0.8f);
+      setLevel(sum);
     }
     level = 0;
     recBusy = false;

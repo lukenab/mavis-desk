@@ -11,7 +11,7 @@ import json, sys, time
 n = 0
 for line in sys.stdin:
     q = json.loads(line)["message"]["content"]; n += 1
-    if q.endswith("(overheard)"): print(json.dumps({"type": "result", "result": "NONE."}), flush=True); continue
+    if q.endswith("(follow-up)"): print(json.dumps({"type": "result", "result": "NONE."}), flush=True); continue
     print("rác"); print(json.dumps({"type": "assistant"}))
     if q.endswith("slow"): time.sleep(30)
     if q.endswith("die"): break

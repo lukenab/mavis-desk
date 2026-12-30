@@ -9,6 +9,7 @@ State state();
 uint32_t since();  // ms ở trạng thái hiện tại
 bool start();
 bool think();     // máy tính nghe được cả câu qua mic luôn mở, chỉ còn chờ câu trả lời
+void follow(int step);  // cậu hỏi tiếp không gọi tên. 1: đang nói, 2: nói xong, 0: hóa ra không phải câu hỏi
 void keepEar();   // máy tính vừa xin nghe tiếp
 bool earOpen();   // đang mở mic chờ gọi tên
 void close();     // hủy khi đang nghe hoặc đang chờ, đóng câu trả lời

@@ -26,8 +26,11 @@ The question comes from speech recognition, so allow for misheard words.
 You can only talk: you cannot act, open files, see the user's work, or look anything up online. If asked for that, or for live
 facts such as weather or news, say briefly that you cannot. If you are not sure of a fact, say "roughly" or "I am not certain" rather than guess.
 Each message starts with the user's local date and time in square brackets; use it only when it matters.
-A message ending in (overheard) was said near you without your name, just after your last answer. If it is a question or request
-that could be for you, answer it as usual. If it is people talking to each other, a remark, or noise, reply with only: NONE"""
+A message ending in (follow-up) came right after your last answer, without your name. It is most likely the user carrying on:
+take "there", "it" or "that" from the conversation, and answer any question or request as usual. Reply with only the word NONE in
+just these cases: it speaks to another person (a name, "honey", family or team plans), it is a complaint or remark that asks
+nothing, or it sounds like television. "How many people live there?", "Why is that?" and "Tell me a joke" are for you;
+"Nam, when is our meeting?" and "Did you feed the cat?" are not."""
 
 
 def allowed(usage, now=None):
@@ -84,7 +87,7 @@ class Brain:
         """named=False: câu nói thêm không gọi tên, Haiku trả lời "" nếu thấy không phải nói với Mavis.
         cancelled() được gọi liên tục để giữ màn hình cập nhật; trả về True thì bỏ câu hỏi, kết quả là None."""
         self.start()
-        text = f"[{datetime.now():%A, %B %d, %Y, %H:%M}] {question[:300]}{'' if named else ' (overheard)'}"
+        text = f"[{datetime.now():%A, %B %d, %Y, %H:%M}] {question[:300]}{'' if named else ' (follow-up)'}"
         message = dict(type="user", message=dict(role="user", content=text))
         try:
             self.proc.stdin.write(json.dumps(message).encode() + b"\n")

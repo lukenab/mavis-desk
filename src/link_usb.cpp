@@ -120,6 +120,12 @@ void handle(char* s) {
     ui::goHome();
     send((f[1][0] == '1' ? voice::think() : voice::state() != voice::LISTEN && voice::state() != voice::THINK && voice::start())
              ? "CALL OK\n" : "CALL NO\n");
+  } else if (!strcmp(f[0], "NEXT") && n >= 2) {  // hỏi tiếp không gọi tên, xem voice::follow
+    voice::follow(atoi(f[1]));
+  } else if (!strcmp(f[0], "STATE")) {  // để thử từ máy tính: 0 nghỉ, 1 nghe, 2 nghĩ, 3 trả lời
+    char b[16];
+    snprintf(b, sizeof(b), "STATE %d\n", voice::state());
+    send(b);
   } else if (!strcmp(f[0], "TALK")) {  // như chạm linh vật, để thử từ máy tính
     if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || !voice::start()) send("TALK BUSY\n");
   } else if (!strcmp(f[0], "STOP")) {

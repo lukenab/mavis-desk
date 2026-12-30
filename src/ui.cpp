@@ -149,7 +149,7 @@ void header(LGFX_Sprite& g, const char* title) {
   }
   putRight(g, f15, 311, 7, TEXT, b);
   // Mic: đỏ đang nghe câu hỏi, xanh chờ gọi tên, xám tạm không nghe
-  if (audio::recording()) micIcon(g, 249, 8, RED);
+  if (audio::recording() || voice::state() == voice::LISTEN) micIcon(g, 249, 8, RED);
   else if (voice::earOpen()) micIcon(g, 249, 8, TEAL);
   else if (settings.wake && voice::state() != voice::OFF) micIcon(g, 249, 8, DIM);
 }

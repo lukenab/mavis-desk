@@ -71,7 +71,7 @@ static void pollButton() {  // nút BOOT: sang trang kế
 
 static void updateLed(float t) {
   uint8_t r = 0, g = 0, b = 0;
-  if (audio::recording()) {
+  if (audio::recording() || voice::state() == voice::LISTEN) {
     r = 60;  // đang thu mic
   } else if (ui::settings.led && link_usb::online()) {
     if (ui::attention()) {

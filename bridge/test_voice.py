@@ -1,6 +1,7 @@
 """python -m unittest discover -s bridge"""
 import json
 import queue
+import re
 import textwrap
 import time
 import unittest
@@ -316,6 +317,7 @@ class Calling(unittest.TestCase):
         v, sent = say("And how many people live there?", follow=5)
         self.assertIn("V\t1\tAnd how many people live there?\tCanberra, sir.", sent)
         self.assertFalse(self.brain.named)
+        self.assertLess(sent.index("NEXT\t2\n"), sent.index("CALL\t1\n"))
         self.assertTrue(v.extra == 1 and v.follow > time.time() + 4)
         v, sent = say("What is Nexus doing?", follow=5)
         self.assertTrue("Nexus is running its tests" in sent and not self.brain.asked)
@@ -324,6 +326,7 @@ class Calling(unittest.TestCase):
                          ("Thank you.", dict(follow=5)), ("OK thanks.", dict(follow=5)), ("Cảm ơn nhé", dict(follow=5))):
             v, sent = say(text, **kw)
             self.assertNotIn("CALL", sent, text)
+            self.assertEqual(re.findall(r"NEXT\t(\d)", sent), ["2", "0"] if kw["follow"] > 0 else [], text)
             self.assertLess(v.follow, time.time())
         v, sent = say("Ừ.", follow=5)
         self.assertTrue("CALL" not in sent and v.follow > time.time() + 4)
@@ -333,6 +336,12 @@ class Calling(unittest.TestCase):
             self.assertFalse(voice.ends_talk(q), q)
         for q in ("Thank you, Mavis.", "OK thanks", "That's all", "Thôi được rồi", "Cảm ơn các bạn"):
             self.assertTrue(voice.ends_talk(q), q)
+
+    def test_screen_shows_listening_at_once(self):
+        _, sent = self.hear([bytes(8000)] * 3, dict(speech=True, tail=.1), dict(speech=True, tail=.1), dict(speech=False, tail=0), follow=5)
+        self.assertEqual(re.findall(r"NEXT\t(\d)", sent), ["1", "0"])  # tiếng động ngắn: hiện lại câu trả lời
+        _, sent = self.hear([bytes(8000)] * 3, dict(speech=True, tail=.1), dict(speech=True, tail=.1), dict(speech=False, tail=0))
+        self.assertNotIn("NEXT", sent)  # ngoài 5 giây thì màn hình yên
 
     def test_lost_reply_is_asked_again(self):
         board = FakeBoard(0)
