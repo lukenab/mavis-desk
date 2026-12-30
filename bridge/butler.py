@@ -133,17 +133,16 @@ def usage(q, u):
             continue
         eta = mavis.forecast(pct, reset, mavis.WINDOWS[key], u.fetched)[0]
         left = max(0, 100 - pct)
-        fate = f"gone by {moment(eta, now)}" if left and eta > now else "enough to last" if eta == 0 else ""
+        fate = f"gone by {moment(eta, now)}" if left and eta > now else ""
         seen[key] = left, moment(reset, now) if reset > now else "", fate
     if not seen:
         return same("I have no figure for that one, sir.")
     if len(seen) == 2:
-        (a, a_reset, a_fate), (b, b_reset, b_fate) = seen["five"], seen["week"]
+        (a, a_reset, _), (b, b_reset, _) = seen["five"], seen["week"]
         if reset_only and a_reset and b_reset:
             return same(f"The five-hour window resets at {a_reset}, sir, and the week on {b_reset}.".replace(
                 f"on {b_reset}", f"{'on' if ' ' in b_reset else 'at'} {b_reset}"))
-        return same(f"{a} percent left in the five-hour window, sir{a_fate and ', ' + a_fate}. "
-                    f"The week has {b} percent{b_fate and ', ' + b_fate}.")
+        return same(f"{'Only ' if a <= 15 else ''}{a} percent left, sir, and {b} for the week.")  # giờ hết đã có trên thẻ
     (key, (left, reset, fate)), = seen.items()
     name = "five-hour window" if key == "five" else "weekly allowance"
     when = f"{'on' if ' ' in reset else 'at'} {reset}"
@@ -153,11 +152,10 @@ def usage(q, u):
         return same(f"The {name} resets {when}, sir. {left} percent remains.")
     end = fate and ", " + fate
     if left <= 15:
-        return same(f"Do pace yourself, sir. Only {left} percent of the {name} remains{end}.")
+        return same(f"Do pace yourself, sir. Only {left} percent left{end}.")
     if left >= 60:
-        return same(choice((f"Plenty in reserve, sir. {left} percent of the {name} remains{end}.",
-                            f"The {name} has {left} percent left, sir{end}.")))
-    return same(f"The {name} has {left} percent left, sir{end}.")
+        return same(choice((f"Plenty in reserve, sir. {left} percent{end}.", f"{left} percent left, sir{end}.")))
+    return same(f"{left} percent left, sir{end}.")
 
 
 SILENCE = same("I heard nothing, sir. Tap me and try once more.")

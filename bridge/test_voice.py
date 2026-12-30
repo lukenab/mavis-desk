@@ -31,10 +31,10 @@ class Answers(unittest.TestCase):
     def test_usage(self):
         for q in ("Còn bao nhiêu hạn mức", "Còn bao nhiêu hành mức", "Hẹn mức còn nhiêu?"):
             ok, a, said = self.ask(q)
-            self.assertTrue(ok and a == said and "38 percent left in the five-hour" in a and "week has 65" in a, a)
+            self.assertTrue(ok and a == said == "38 percent left, sir, and 65 for the week.", a)
         a = self.ask("Hạn mức tuần này khi nào làm mới?")[1]
         self.assertTrue("weekly" in a and "five-hour" not in a and "resets" in a, a)
-        self.assertNotIn("week", self.ask("Khung 5 giờ còn bao nhiêu phần trăm")[1])
+        self.assertRegex(self.ask("Khung 5 giờ còn bao nhiêu phần trăm")[1], r"^38 percent left, sir, gone by [^.]+\.$")
         self.assertIn("is spent", self.ask("Khung 5 giờ còn bao nhiêu phần trăm", u=usage(100))[1])
         none = type("U", (), {"value": None, "fetched": 0})
         self.assertIn("no usage figures", self.ask("còn bao nhiêu hạn mức", u=none)[1])
@@ -46,9 +46,9 @@ class Answers(unittest.TestCase):
         self.assertIn("Mavis", self.ask("Mavis sao rồi")[1])
 
     def test_english_questions(self):
-        for q, want in (("How much of my limit is left?", "38 percent left in the five-hour"),
-                        ("Hey Mavis, what's my usage?", "The week has 65"),
-                        ("How much do I have left this week?", "weekly allowance"),
+        for q, want in (("How much of my limit is left?", "38 percent left, sir, and 65 for the week."),
+                        ("Hey Mavis, what's my usage?", "65 for the week"),
+                        ("How much do I have left this week?", "65 percent"),
                         ("When does the five-hour window reset?", "five-hour window resets"),
                         ("When does my 5-hour limit reset?", "five-hour window resets"),
                         ("What is Nexus doing?", "Nexus is running its tests"),
