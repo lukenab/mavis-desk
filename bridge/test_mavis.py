@@ -251,7 +251,7 @@ class FakeBoard:
     in_waiting = 1
 
     def __init__(self):
-        self.sent, self.parts = [], {1: b"REFR", 2: b"ESH\n"}
+        self.sent, self.parts = [], {1: b"REFR", 2: b"ESH\nLANG en\n"}
 
     def write(self, b):
         self.sent.append(b.decode("utf-8"))
@@ -276,6 +276,8 @@ class Loop(unittest.TestCase):
                 mock.patch("sys.argv", ["x"]):
             self.assertRaises(Stop, cd.main)
         self.assertEqual(asked, [1])
+        self.assertTrue(cd.english.on)
+        cd.english.on = False
         self.assertRegex(board.sent[0], r"\nU\t85\t1\t10\t1\t\d+\t-1\t0\t-1\t0\n")
         self.assertIn("N\tL\tHạn mức 5 giờ: 85%", "".join(board.sent))
 

@@ -56,9 +56,9 @@ class S:
         x,y=s.tile(i,l); s.C(f12,x+74,y+5,TEXT,v)
         for bx,t in((x+8,'-'),(x+100,'+')): s.rr(bx,y,40,25,6,LINE); s.C(f15,bx+20,y+3,TEXT,t)
     def but(s,i,l,v,on=0): x,y=s.tile(i,l); s.rr(x+8,y,132,25,6,CORAL if on else LINE); s.C(f12,x+74,y+5,DARK if on else TEXT,v)
-    def pair(s,i,a,b):
+    def pair(s,i,a,b,u='Bật',v='Bật',on=1):
         x,y=s.tile(i,a); s.R(f12,x+138,y-17,DIM,b)
-        for k in(0,1): s.rr(x+8+k*69,y,63,25,6,CORAL); s.C(f12,x+39+k*69,y+5,DARK,'Bật')
+        for k in(0,1): s.rr(x+8+k*69,y,63,25,6,CORAL if on else LINE); s.C(f12,x+39+k*69,y+5,DARK if on else TEXT,v if k else u)
 TEAL='#5DB7C9'
 def home(wait=0,n=0):
     s=S(); s.head('Trợ lý Claude'); s.mas(54,67 if n else 76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
@@ -76,7 +76,7 @@ e=S(); e.head('< Quay lại'); e.put(f15,12,36,CORAL,'Đang làm việc'); e.R(f
 for i,(n,ac,t) in enumerate([('Tìm chỗ xử lý phiên đăng nhập','Đọc session.ts','2p'),('Viết test cho LoginPage','Chạy lệnh: Chạy test đăng nhập','0p')]):
     y=96+i*29; e.rr(16,y+4,3,21,1,TEAL); e.put(f12,26,y,TEXT,n,250); e.R(f12,304,y,DIM,t); e.put(f12,26,y+14,DIM,ac,278)
 e.prog(12,187,296,4,5,CORAL); e.nav(1)
-c=S(); c.head('Cài đặt'); c.step(0,'Độ sáng','78%'); c.step(1,'Âm lượng','60%'); c.pair(2,'Đèn báo','Giọng đọc'); c.pair(3,'Im ban đêm','Gọi tên'); c.but(4,'Hướng màn hình','Lật ngược'); c.but(5,'Hạn mức: 1p trước','Cập nhật'); c.nav(2)
+c=S(); c.head('Cài đặt'); c.step(0,'Độ sáng','78%'); c.step(1,'Âm lượng','60%'); c.pair(2,'Đèn báo','Giọng đọc'); c.pair(3,'Im ban đêm','Gọi tên'); c.pair(4,'Màn hình','Ngôn ngữ','Lật','Việt',0); c.but(5,'Hạn mức: 1p trước','Cập nhật'); c.nav(2)
 d=home(1); d.rr(12,48,296,122,10,BG); d.rr(13,49,294,120,10,CARD,AMBER); d.put(f15,26,60,AMBER,'Claude cần cậu'); d.wrap(f12,26,86,268,3,17,TEXT,'Rà soát lỗi thanh toán: Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub'); d.R(f12,296,146,DIM,'Chạm để đóng')
 def voice(st,q='',t=''):
     s=S(); s.head('Trợ lý Claude'); s.mas(54,74 if st==0 else 62,0)

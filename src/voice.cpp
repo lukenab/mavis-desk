@@ -79,7 +79,7 @@ void poll() {
     go(THINK);
     link_usb::send("VOICE END\n");
   } else if (now == THINK && since() > THINK_LIMIT_MS) {
-    answer(false, "", "Máy tính không trả lời. Cậu thử lại nhé.");
+    answer(false, "", "The computer is not answering, sir.");
   } else if (now == ANSWER && since() > ANSWER_MS && !audio::saying() && millis() - spokeMs > AFTER_SPEECH_MS) {
     go(OFF);
   }

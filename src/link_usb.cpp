@@ -111,6 +111,9 @@ void handle(char* s) {
     send(recAnnounce ? "REC OK\n" : "REC BUSY\n");
   } else if (!strcmp(f[0], "PEEK") && n >= 2) {
     sendClip(strtoul(f[1], nullptr, 10));
+  } else if (!strcmp(f[0], "LANG")) {
+    if (n >= 2) ui::settings.english = !strcmp(f[1], "en");  // để thử từ máy tính, không lưu
+    sendLanguage();
   } else if (!strcmp(f[0], "HEAR") && n >= 2) {
     sendOverheard(strtoul(f[1], nullptr, 10));
   } else if (!strcmp(f[0], "CALL") && n >= 2) {  // nghe thấy tên. 0: mở mic nghe câu hỏi; 1: đã có câu hỏi
@@ -230,4 +233,5 @@ void poll() {
 
 bool online() { return model.rxMs && millis() - model.rxMs < LINK_TIMEOUT_MS; }
 void requestRefresh() { send("REFRESH\n"); }
+void sendLanguage() { send(ui::settings.english ? "LANG en\n" : "LANG vi\n"); }
 }  // namespace link_usb

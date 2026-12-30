@@ -1,6 +1,6 @@
 """Cầu nối Claude Code -> màn hình ESP32 (ES3C28P) qua cáp USB.
 
-Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude và không gửi gì ra mạng:
+Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude. Chỉ câu trả lời đọc thành tiếng được gửi ra mạng (speech.py):
   - Hạn mức:   claude -p "/usage"  (lệnh nội bộ, không gọi model, 0 token)
   - Công việc: ~/.claude/sessions/*.json và phần cuối nhật ký phiên trong ~/.claude/projects
 
@@ -22,6 +22,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import psutil
+
+import english
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 IDLE, BUSY, WAITING = 0, 1, 2
@@ -506,14 +508,16 @@ def frame(items, usage):
                   sum(s["state"] == WAITING for s in items), sum(len(s["agents"]) for s in items))
     for i, s in enumerate(shown):
         msg += encode("S", i, s["id"], s["state"], s["elapsed"], s["step"], s["total"], clean(s["name"], 60),
-                      clean(s["project"], 30), clean(s["activity"], 110), clean(s["model"], 16), len(s["agents"]))
+                      clean(s["project"], 30), clean(english.activity(s["activity"]), 110), clean(s["model"], 16), len(s["agents"]))
         for a in s["agents"][:MAX_AGENTS]:
-            msg += encode("A", i, a["elapsed"], clean(a["name"], 60), clean(a["activity"], 60))
+            msg += encode("A", i, a["elapsed"], clean(english.activity(a["name"]) if a["name"] == "Trợ lý phụ" else a["name"], 60),
+                          clean(english.activity(a["activity"]), 60))
     return msg + encode("E")
 
 
 def notice(n):
-    return encode("N", n[0], clean(n[1], 30), clean(n[2], 110))
+    title, text = english.notice(*n[1:])
+    return encode("N", n[0], clean(title, 30), clean(text, 110))
 
 
 # ---------------------------------------------------------------- cổng USB
@@ -611,12 +615,16 @@ def main():
             waiting_printed = False
             voice.attach(board)
         try:
-            board.write((frame(items, usage) + "".join(map(notice, notes))).encode("utf-8"))
+            board.write((frame(items, usage) + "".join(map(notice, notes)) + "LANG\n").encode("utf-8"))
             notes = []
             voice.worker.reap()
             until = time.time() + 1
             while time.time() < until and not voice.again:
                 voice.link.lines()
+                for line in (b"LANG vi", b"LANG en"):
+                    if line in voice.events:
+                        voice.events.discard(line)
+                        english.on = line.endswith(b"en")
                 if b"REFRESH" in voice.events:
                     voice.events.discard(b"REFRESH")
                     usage.refresh()

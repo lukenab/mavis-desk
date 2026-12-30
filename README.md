@@ -4,7 +4,7 @@
 
 ![Simulated screens with sample data](docs/preview.png)
 
-*Simulated screens with sample data. The on-screen language is Vietnamese.*
+*Simulated screens with sample data. The display is in Vietnamese by default and can be switched to English in settings.*
 
 ## Features
 
@@ -19,7 +19,7 @@
 - **Mascot**: its face follows the current state
 - **Voice questions (optional)**: say "Mavis" followed by your question, or tap the mascot, and ask in English or Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used. Answers appear in English, in the manner of a butler.
 - **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
-- **Touch settings**: brightness, volume, LED, spoken answers, calling by name, quiet hours, screen flip, and usage refresh
+- **Touch settings**: brightness, volume, LED, spoken answers, calling by name, quiet hours, screen flip, language (Vietnamese or English), and usage refresh
 
 ## Hardware
 

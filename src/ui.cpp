@@ -6,9 +6,11 @@
 #include "voice.h"
 
 namespace ui {
-Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true};
+Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true, false};
 
 namespace {
+const char* tr(const char* vi, const char* en) { return settings.english ? en : vi; }
+
 constexpr uint16_t rgb(uint32_t c) {
   return (uint16_t)(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F));
 }
@@ -92,15 +94,15 @@ void wrap(LGFX_Sprite& g, Font& f, int x, int y, int maxW, int lines, int lh, ui
 String span(uint32_t sec) {
   const uint32_t m = sec / 60, h = m / 60, d = h / 24;
   char b[24];
-  if (d) snprintf(b, sizeof(b), "%un%ug", (unsigned)d, (unsigned)(h % 24));
-  else if (h) snprintf(b, sizeof(b), "%ug%02u", (unsigned)h, (unsigned)(m % 60));
-  else snprintf(b, sizeof(b), "%up", (unsigned)m);
+  if (d) snprintf(b, sizeof(b), tr("%un%ug", "%ud%uh"), (unsigned)d, (unsigned)(h % 24));
+  else if (h) snprintf(b, sizeof(b), tr("%ug%02u", "%uh%02u"), (unsigned)h, (unsigned)(m % 60));
+  else snprintf(b, sizeof(b), tr("%up", "%um"), (unsigned)m);
   return b;
 }
 uint32_t elapsed(uint32_t atRx) { return atRx + (millis() - model.rxMs) / 1000; }
 
 const char* stateName(JobState s) {
-  return s == JOB_WAITING ? "Cần cậu xem" : s == JOB_BUSY ? "Đang làm việc" : "Đang rảnh";
+  return s == JOB_WAITING ? tr("Cần cậu xem", "Needs you") : s == JOB_BUSY ? tr("Đang làm việc", "Working") : tr("Đang rảnh", "Idle");
 }
 uint16_t stateColor(JobState s) { return s == JOB_WAITING ? AMBER : s == JOB_BUSY ? CORAL : GREEN; }
 uint16_t usageColor(int p) { return p >= 95 ? RED : p >= 80 ? AMBER : CORAL; }
@@ -115,7 +117,9 @@ String etaText(int64_t eta) {
     snprintf(b, sizeof(b), "%02d:%02d", sec / 3600, sec / 60 % 60);
   } else {
     const int wd = (local / 86400 + 4) % 7;  // 0 = Chủ nhật
-    if (wd) snprintf(b, sizeof(b), "T%d %dg", wd + 1, sec / 3600);
+    static const char* days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    if (settings.english) snprintf(b, sizeof(b), "%s %dh", days[wd], sec / 3600);
+    else if (wd) snprintf(b, sizeof(b), "T%d %dg", wd + 1, sec / 3600);
     else snprintf(b, sizeof(b), "CN %dg", sec / 3600);
   }
   return b;
@@ -151,7 +155,7 @@ void header(LGFX_Sprite& g, const char* title) {
 }
 
 void nav(LGFX_Sprite& g) {
-  static const char* names[PAGE_COUNT] = {"Chính", "Công việc", "Cài đặt"};
+  const char* names[PAGE_COUNT] = {tr("Chính", "Home"), tr("Công việc", "Jobs"), tr("Cài đặt", "Settings")};
   g.drawFastHLine(0, NAV_Y, W, LINE);
   for (int i = 0; i < PAGE_COUNT; i++) {
     const int cx = W * (2 * i + 1) / 6;
@@ -239,26 +243,26 @@ void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_
   if (fill > 0) g.fillRoundRect(x + 10, Y + 59, max(fill, 4), 8, min(4, max(fill, 4) / 2), usageColor(u.pct));
   if (!u.reset || !now) return;
   if (u.reset <= now) {
-    putRight(g, f12, x + CW - 10, Y + 7, GREEN, "vừa làm mới");
+    putRight(g, f12, x + CW - 10, Y + 7, GREEN, tr("vừa làm mới", "just reset"));
     return;
   }
-  const char* word = "đủ dùng";
+  const char* word = tr("đủ dùng", "enough");
   uint16_t color = GREEN;
   String eta;
   if (u.pct >= 100) {
-    word = "đã hết";
+    word = tr("đã hết", "used up");
     color = RED;
   } else if (u.eta < 0) {
-    word = "đang đo…";
+    word = tr("đang đo…", "measuring…");
     color = DIM;
   } else if (u.eta > 0) {
-    eta = "hết " + etaText(u.eta);
+    eta = String(tr("hết ", "out ")) + etaText(u.eta);
     word = eta.c_str();
     color = AMBER;
   }
   putRight(g, f12, x + CW - 10, Y + 32, color, word);
   const uint32_t left = u.reset - now;
-  putRight(g, f12, x + CW - 10, Y + 7, DIM, ("còn " + span(left)).c_str());
+  putRight(g, f12, x + CW - 10, Y + 7, DIM, (settings.english ? span(left) + " left" : "còn " + span(left)).c_str());
   if (left < window) {  // vạch: thời gian của chu kỳ đã trôi tới đâu
     const int mx = x + 10 + (int)((uint64_t)BW * (window - left) / window);
     g.fillRect(mx - 1, Y + 55, 2, 16, TEXT);
@@ -278,16 +282,16 @@ void drawVoice(LGFX_Sprite& g, int x, int w) {
       bars[25] = audio::micLevel();
     }
     if (ms % 1000 < 600) g.fillCircle(x + 4, 45, 4, RED);
-    put(g, f15, x + 15, 36, TEXT, "Đang nghe cậu");
+    put(g, f15, x + 15, 36, TEXT, tr("Đang nghe cậu", "Listening"));
     for (int i = 0; i < 26; i++) {
       const int h = 4 + (int)(30 * bars[i]);
       g.fillRoundRect(x + i * 8, 76 - h / 2, 4, h, 2, TEAL);
     }
-    put(g, f12, x, 104, DIM, "Nói xong tự dừng. Chạm: hủy", w);
+    put(g, f12, x, 104, DIM, tr("Nói xong tự dừng. Chạm: hủy", "Stops when you do. Tap: end"), w);
   } else if (voice::state() == voice::THINK) {
-    put(g, f15, x, 42, TEAL, "Đang hiểu câu nói", w);
+    put(g, f15, x, 42, TEAL, tr("Đang hiểu câu nói", "Thinking"), w);
     for (int i = 0; i < 3; i++) g.fillCircle(x + 4 + i * 16, 78, 4, (int)(ms / 300 % 3) == i ? TEAL : LINE);
-    if (ms > 2000) put(g, f12, x, 98, DIM, "Lần đầu chờ thêm vài giây", w);
+    if (ms > 2000) put(g, f12, x, 98, DIM, tr("Lần đầu chờ thêm vài giây", "The first time takes longer"), w);
   } else {
     g.fillRoundRect(x - 6, 32, w + 12, 90, 8, CARD);
     g.fillTriangle(x - 6, 68, x - 6, 82, x - 13, 75, CARD);
@@ -317,8 +321,8 @@ void speechBars(LGFX_Sprite& g, int cx, int cy) {
 // Từ 2 phiên đang chạy: mỗi phiên một dòng tên và một dòng việc đang làm
 void activeJobs(LGFX_Sprite& g, int x, int w) {
   char b[48];
-  if (model.waiting) snprintf(b, sizeof(b), "%d phiên cần cậu", model.waiting);
-  else snprintf(b, sizeof(b), "%d phiên đang làm", model.active);
+  if (model.waiting) snprintf(b, sizeof(b), tr("%d phiên cần cậu", "%d need you"), model.waiting);
+  else snprintf(b, sizeof(b), tr("%d phiên đang làm", "%d sessions active"), model.active);
   put(g, f15, x, 33, stateColor(model.waiting ? JOB_WAITING : JOB_BUSY), b, w);
   for (int i = 0; i < 2; i++) {
     const Job& j = model.jobs[i];
@@ -336,7 +340,7 @@ void activeJobs(LGFX_Sprite& g, int x, int w) {
 }
 
 void drawHome(LGFX_Sprite& g, float t) {
-  header(g, "Trợ lý Claude");
+  header(g, tr("Trợ lý Claude", "Claude Assistant"));
   const bool on = link_usb::online();
   const Job* j = model.jobCount ? &model.jobs[0] : nullptr;
   const bool talking = voice::state() != voice::OFF, listening = voice::state() == voice::LISTEN;
@@ -347,8 +351,8 @@ void drawHome(LGFX_Sprite& g, float t) {
     g.drawRoundRect(8, 30, 92, 92, 14, TEAL);
     g.drawRoundRect(9, 31, 90, 90, 13, TEAL);
   }
-  if (hint && voice::earOpen()) putCenter(g, f12, 54, 107, TEAL, "Gọi “Mavis”");
-  else if (hint) putCenter(g, f12, 54, 107, DIM, "Chạm để nói");
+  if (hint && voice::earOpen()) putCenter(g, f12, 54, 107, TEAL, tr("Gọi “Mavis”", "Say “Mavis”"));
+  else if (hint) putCenter(g, f12, 54, 107, DIM, tr("Chạm để nói", "Tap to talk"));
   const bool speaking = talking && audio::saying();
   if (speaking) speechBars(g, 54, 111);
   mascot(g, 54, speaking ? 62 : agents || hint ? 67 : listening ? 74 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t,
@@ -357,11 +361,11 @@ void drawHome(LGFX_Sprite& g, float t) {
   if (talking) {
     drawVoice(g, X, TW);
   } else if (!on) {
-    put(g, f15, X, 42, RED, "Mất kết nối", TW);
-    wrap(g, f12, X, 66, TW, 3, 16, DIM, "Cậu cắm cáp USB và chạy cầu nối trên máy tính nhé.");
+    put(g, f15, X, 42, RED, tr("Mất kết nối", "Disconnected"), TW);
+    wrap(g, f12, X, 66, TW, 3, 16, DIM, tr("Cậu cắm cáp USB và chạy cầu nối trên máy tính nhé.", "Plug in the USB cable and start the bridge on your PC."));
   } else if (!j) {
-    put(g, f15, X, 42, GREEN, "Đang rảnh", TW);
-    wrap(g, f12, X, 66, TW, 3, 16, DIM, "Chưa có phiên Claude nào đang mở.");
+    put(g, f15, X, 42, GREEN, tr("Đang rảnh", "Idle"), TW);
+    wrap(g, f12, X, 66, TW, 3, 16, DIM, tr("Chưa có phiên Claude nào đang mở.", "No Claude session is open."));
   } else if (model.active > 1 && model.jobCount > 1) {
     activeJobs(g, X, TW);
   } else {
@@ -369,7 +373,7 @@ void drawHome(LGFX_Sprite& g, float t) {
     put(g, f12, X, 57, TEXT, j->name, TW);
     if (agents) {
       char b[48];
-      snprintf(b, sizeof(b), "+%d trợ lý phụ đang chạy", agents);
+      snprintf(b, sizeof(b), tr("+%d trợ lý phụ đang chạy", "+%d subagents running"), agents);
       put(g, f12, X, 74, DIM, j->activity, TW);
       put(g, f12, X, 89, TEAL, b, TW);
     } else {
@@ -377,8 +381,8 @@ void drawHome(LGFX_Sprite& g, float t) {
     }
     progress(g, X, 106, TW, *j);
   }
-  usageCard(g, 8, "5 giờ", model.five, 5 * 3600);
-  usageCard(g, 164, "Tuần", model.week, 7 * 86400);
+  usageCard(g, 8, tr("5 giờ", "5 hours"), model.five, 5 * 3600);
+  usageCard(g, 164, tr("Tuần", "Week"), model.week, 7 * 86400);
 }
 
 constexpr int ROW_Y = 34, ROW_H = 43;
@@ -387,7 +391,7 @@ void drawJobs(LGFX_Sprite& g) {
   if (detailId[0]) {
     const Job* j = findDetail();
     if (j) {
-      header(g, "< Quay lại");
+      header(g, tr("< Quay lại", "< Back"));
       put(g, f15, 12, 36, stateColor(j->state), stateName(j->state));
       putRight(g, f12, 308, 38, DIM, span(elapsed(j->elapsed)).c_str());
       if (j->agentShown) {
@@ -416,10 +420,10 @@ void drawJobs(LGFX_Sprite& g) {
     detailId[0] = 0;  // phiên đã đóng
   }
   char title[40];
-  snprintf(title, sizeof(title), "Công việc (%d)", model.jobTotal);
+  snprintf(title, sizeof(title), tr("Công việc (%d)", "Jobs (%d)"), model.jobTotal);
   header(g, title);
   if (!model.jobCount) {
-    putCenter(g, f12, W / 2, 110, DIM, "Chưa có phiên Claude nào đang mở.");
+    putCenter(g, f12, W / 2, 110, DIM, tr("Chưa có phiên Claude nào đang mở.", "No Claude session is open."));
     return;
   }
   for (int i = 0; i < model.jobCount; i++) {
@@ -433,7 +437,7 @@ void drawJobs(LGFX_Sprite& g) {
     int room = 282;
     if (j.agentCount) {
       char b[16];
-      snprintf(b, sizeof(b), "+%d phụ", j.agentCount);
+      snprintf(b, sizeof(b), tr("+%d phụ", "+%d sub"), j.agentCount);
       putRight(g, f12, 304, y + 20, TEAL, b);
       room -= (glyphs(b) + 1) * f12.adv;
     }
@@ -471,27 +475,32 @@ void pairTile(LGFX_Sprite& g, int i, const char* a, bool aOn, const char* b, boo
   for (int k = 0; k < 2; k++) {
     const bool on = k ? bOn : aOn;
     g.fillRoundRect(x + 8 + k * 69, y, 63, 25, 6, on ? CORAL : LINE);
-    putCenter(g, f12, x + 39 + k * 69, y + 5, on ? DARK : TEXT, on ? "Bật" : "Tắt");
+    putCenter(g, f12, x + 39 + k * 69, y + 5, on ? DARK : TEXT, on ? tr("Bật", "On") : tr("Tắt", "Off"));
   }
 }
 
 void drawSetup(LGFX_Sprite& g) {
-  header(g, "Cài đặt");
+  header(g, tr("Cài đặt", "Settings"));
   char b[48];
   snprintf(b, sizeof(b), "%d%%", settings.bright * 100 / 255);
-  stepTile(g, 0, "Độ sáng", b);
+  stepTile(g, 0, tr("Độ sáng", "Brightness"), b);
   snprintf(b, sizeof(b), "%d%%", settings.volume);
-  if (!audio::ready()) stepTile(g, 1, "Âm lượng", "Lỗi", RED);
-  else stepTile(g, 1, "Âm lượng", settings.volume ? b : "Tắt", settings.volume ? TEXT : RED);
-  pairTile(g, 2, "Đèn báo", settings.led, "Giọng đọc", settings.speak);
-  pairTile(g, 3, "Im ban đêm", settings.night, "Gọi tên", settings.wake);
-  buttonTile(g, 4, "Hướng màn hình", "Lật ngược");
+  if (!audio::ready()) stepTile(g, 1, tr("Âm lượng", "Volume"), tr("Lỗi", "Error"), RED);
+  else stepTile(g, 1, tr("Âm lượng", "Volume"), settings.volume ? b : tr("Tắt", "Off"), settings.volume ? TEXT : RED);
+  pairTile(g, 2, tr("Đèn báo", "LED"), settings.led, tr("Giọng đọc", "Speech"), settings.speak);
+  pairTile(g, 3, tr("Im ban đêm", "Quiet night"), settings.night, tr("Gọi tên", "Wake"), settings.wake);
+  const int lx = tile(g, 4, tr("Màn hình", "Screen")), ly = TILE_Y + 2 * TILE_H + 22;
+  putRight(g, f12, lx + 138, ly - 17, DIM, tr("Ngôn ngữ", "Language"));
+  for (int k = 0; k < 2; k++) {
+    g.fillRoundRect(lx + 8 + k * 69, ly, 63, 25, 6, LINE);
+    putCenter(g, f12, lx + 39 + k * 69, ly + 5, TEXT, k ? tr("Việt", "English") : tr("Lật", "Flip"));
+  }
   if (model.five.valid)
-    snprintf(b, sizeof(b), "Hạn mức: %s trước",
+    snprintf(b, sizeof(b), tr("Hạn mức: %s trước", "Usage: %s ago"),
              span(model.usageAge + (millis() - model.usageMs) / 1000).c_str());
   else
-    strcpy(b, "Hạn mức: chưa có");
-  buttonTile(g, 5, b, refreshMs && millis() - refreshMs < 4000 ? "Đang đọc…" : "Cập nhật");
+    strcpy(b, tr("Hạn mức: chưa có", "Usage: none yet"));
+  buttonTile(g, 5, b, refreshMs && millis() - refreshMs < 4000 ? tr("Đang đọc…", "Reading…") : tr("Cập nhật", "Refresh"));
 }
 
 void tapSetup(int x, int y) {
@@ -512,7 +521,14 @@ void tapSetup(int x, int y) {
       if (dir < 0) settings.night = !settings.night;
       else settings.wake = !settings.wake;
       break;
-    case 4: settings.rotation = settings.rotation == 1 ? 3 : 1; break;
+    case 4:
+      if (dir < 0) {
+        settings.rotation = settings.rotation == 1 ? 3 : 1;
+      } else {
+        settings.english = !settings.english;
+        link_usb::sendLanguage();
+      }
+      break;
     default:
       refreshMs = millis() | 1;
       link_usb::requestRefresh();
@@ -539,7 +555,7 @@ void drawNotice(LGFX_Sprite& g) {
   g.drawRoundRect(14, 50, 292, 118, 9, c);
   put(g, f15, 26, 60, c, n.title, 270);
   wrap(g, f12, 26, 86, 268, 3, 17, TEXT, n.text);
-  putRight(g, f12, 296, 146, DIM, "Chạm để đóng");
+  putRight(g, f12, 296, 146, DIM, tr("Chạm để đóng", "Tap to close"));
 }
 
 }  // namespace

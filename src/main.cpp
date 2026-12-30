@@ -22,6 +22,7 @@ static void applySettings() {
   prefs.putBool("night", ui::settings.night);
   prefs.putBool("speak", ui::settings.speak);
   prefs.putBool("wake", ui::settings.wake);
+  prefs.putBool("en", ui::settings.english);
 }
 
 static void fatal(const char* msg) {
@@ -129,6 +130,7 @@ void setup() {
   ui::settings.night = prefs.getBool("night", true);
   ui::settings.speak = prefs.getBool("speak", true);
   ui::settings.wake = prefs.getBool("wake", true);
+  ui::settings.english = prefs.getBool("en", false);
   lcd.setRotation(ui::settings.rotation);
   lcd.fillScreen(0);
   lcd.setBrightness(ui::settings.bright);

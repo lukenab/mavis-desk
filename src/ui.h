@@ -10,6 +10,7 @@ struct Settings {
   bool night;      // im lặng từ QUIET_FROM tới QUIET_TO
   bool speak;      // đọc câu trả lời thành tiếng
   bool wake;       // mic luôn mở, chờ gọi "Mavis"
+  bool english;    // chữ trên màn hình
 };
 extern Settings settings;
 

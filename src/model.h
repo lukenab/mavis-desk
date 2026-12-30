@@ -61,4 +61,5 @@ void poll();
 bool online();
 void send(const char* text);
 void requestRefresh();
+void sendLanguage();  // để máy tính gửi việc đang làm và thông báo đúng tiếng
 }  // namespace link_usb
