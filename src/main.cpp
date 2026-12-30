@@ -6,6 +6,7 @@
 #include "display.h"
 #include "model.h"
 #include "ui.h"
+#include "voice.h"
 
 LGFX lcd;
 LGFX_Sprite canvas(&lcd);
@@ -67,7 +68,9 @@ static void pollButton() {  // nút BOOT: sang trang kế
 
 static void updateLed(float t) {
   uint8_t r = 0, g = 0, b = 0;
-  if (ui::settings.led && link_usb::online()) {
+  if (audio::recording()) {
+    r = 60;  // đang thu mic
+  } else if (ui::settings.led && link_usb::online()) {
     if (ui::attention()) {
       if (fmodf(t, 1.f) < 0.5f) r = 40, g = 18;
     } else if (model.notice.kind == 'D' && millis() - model.notice.ms < 5000) {
@@ -86,6 +89,10 @@ static void updateLed(float t) {
 
 // Mỗi thông báo mới kêu một lần; dòng SOUND/MUTED để kiểm tra qua USB, cầu nối bỏ qua
 static void playNotice() {
+  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK) {
+    model.notice.ms = millis();  // đợi cậu nói xong mới báo
+    return;
+  }
   if (!model.notice.fresh) return;
   model.notice.fresh = false;
   const char k = model.notice.kind;
@@ -133,6 +140,7 @@ void loop() {
   const uint32_t start = millis();
   const float t = start / 1000.f;
   link_usb::poll();
+  voice::poll();
   playNotice();
   pollTouch();
   pollButton();

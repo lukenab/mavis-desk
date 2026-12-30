@@ -32,6 +32,7 @@
 #define PIN_I2S_BCLK 5
 #define PIN_I2S_LRCK 7
 #define PIN_I2S_DOUT 8
+#define PIN_I2S_DIN 6  // mic, qua ES8311
 
 #define PIN_RGB_LED 42
 #define PIN_BOOT_BUTTON 0

@@ -581,7 +581,17 @@ def main():
     if lock is None:
         sys.exit("Cầu nối đang chạy sẵn rồi, không cần mở thêm.")
     usage.start()
+    from voice import Voice
+    voice = Voice()
     board, rx, seen, waiting_printed, notes = None, b"", 0, False, []
+
+    def tick(state={"at": 0}):  # giữ màn hình cập nhật trong lúc cậu nói
+        nonlocal items
+        if time.time() - state["at"] >= 1:
+            state["at"], items = time.time(), sessions.read()
+            board.write(frame(items, usage).encode("utf-8"))
+
+    items = []
     while True:
         items = sessions.read()
         notes += notifier.sessions(items)
@@ -602,16 +612,24 @@ def main():
         try:
             board.write((frame(items, usage) + "".join(map(notice, notes))).encode("utf-8"))
             notes = []
-            rx = (rx + board.read(1024))[-2048:]
-            *lines, rx = rx.split(b"\n")
-            if any(line.strip() == b"REFRESH" for line in lines):
-                usage.refresh()
+            voice.worker.reap()
+            until, talk = time.time() + 1, False
+            while time.time() < until and not talk:
+                rx = (rx + board.read(1024))[-2048:]
+                *lines, rx = rx.split(b"\n")
+                lines = [line.strip() for line in lines]
+                if b"REFRESH" in lines:
+                    usage.refresh()
+                talk = b"VOICE START" in lines
+                time.sleep(0.03)
+            if talk:
+                voice.converse(board, tick, lambda: (items, usage))
+                rx = voice.link.buf if voice.link else b""
         except OSError as e:  # SerialException là OSError: rút cáp, board khởi động lại
             print("[usb] mất kết nối:", e, flush=True)
             board.close()
             board = None
             continue
-        time.sleep(1)
 
 
 if __name__ == "__main__":

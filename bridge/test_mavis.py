@@ -249,16 +249,14 @@ class Stop(Exception):
 
 class FakeBoard:
     def __init__(self):
-        self.sent = []
+        self.sent, self.parts = [], {1: b"REFR", 2: b"ESH\n"}
 
     def write(self, b):
         self.sent.append(b.decode("utf-8"))
 
     def read(self, n):
-        if len(self.sent) == 1:
-            return b"REFR"
-        if len(self.sent) == 2:
-            return b"ESH\n"
+        if len(self.sent) < 3:
+            return self.parts.pop(len(self.sent), b"")
         raise Stop
 
 

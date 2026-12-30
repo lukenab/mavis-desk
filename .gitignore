@@ -1,4 +1,5 @@
 .pio/
+.voice/
 .vscode/
 __pycache__/
 *.log

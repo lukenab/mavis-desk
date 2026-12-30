@@ -8,4 +8,11 @@ enum Sound : uint8_t { SND_WAITING, SND_DONE, SND_LIMIT, SND_CLICK, SND_COUNT };
 bool init();  // gọi sau lcd.init(); false = không thấy codec
 bool ready();
 void play(Sound s, uint8_t volume);  // volume 0..100, không chặn giao diện
+
+constexpr int MIC_RATE = 16000, MIC_MAX_SECONDS = 10;
+bool record(int seconds);     // thu nền vào PSRAM; false = đang thu hoặc mic chưa sẵn sàng
+bool recording();
+void stopRecord();
+const int16_t* clip(size_t& samples);  // phần đã thu được, đọc được cả khi đang thu
+float micLevel();                      // độ lớn hiện tại, 0..1, để vẽ sóng âm
 }  // namespace audio

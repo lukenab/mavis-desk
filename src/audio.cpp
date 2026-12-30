@@ -24,6 +24,11 @@ struct Request {
   uint8_t volume;
 };
 QueueHandle_t queue = nullptr;
+int16_t* clipBuf = nullptr;  // PSRAM
+volatile size_t clipLen = 0, clipWant = 0;
+volatile bool recBusy = false, recStop = false;
+volatile float level = 0;
+TaskHandle_t recTask = nullptr;
 
 bool wr(uint8_t reg, uint8_t val) { return lgfx::i2c::writeRegister8(I2C_PORT, ADDR, reg, val).has_value(); }
 int rd(uint8_t reg) {
@@ -37,8 +42,8 @@ bool initCodec() {
       {0x01, 0x30}, {0x02, 0x00}, {0x03, 0x10}, {0x16, 0x24}, {0x04, 0x10}, {0x05, 0x00}, {0x0B, 0x00},
       {0x0C, 0x00}, {0x10, 0x1F}, {0x11, 0x7F}, {0x00, 0x80}, {0x01, 0x3F},                // slave, clock từ MCLK
       {0x07, 0x00}, {0x08, 0xFF}, {0x06, 0x03}, {0x13, 0x10}, {0x1B, 0x0A}, {0x1C, 0x6A},  // chia clock
-      {0x09, 0x0C}, {0x0A, 0x4C},                                                          // I2S 16 bit, tắt đường thu
-      {0x17, 0x00}, {0x0E, 0x02}, {0x12, 0x00}, {0x14, 0x1A}, {0x0D, 0x01}, {0x15, 0x40},
+      {0x09, 0x0C}, {0x0A, 0x0C},                                                          // I2S 16 bit
+      {0x17, 0xBF}, {0x44, 0x08}, {0x0E, 0x02}, {0x12, 0x00}, {0x14, 0x1A}, {0x0D, 0x01}, {0x15, 0x40},
       {0x37, 0x48}, {0x45, 0x00}, {0x31, 0x00}, {0x32, 0xBF},  // bật DAC, 0 dB
   };
   for (auto& r : seq)
@@ -48,7 +53,7 @@ bool initCodec() {
 
 bool initI2s() {
   i2s_config_t c = {};
-  c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);
+  c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX | I2S_MODE_RX);
   c.sample_rate = RATE;
   c.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
   c.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
@@ -58,7 +63,7 @@ bool initI2s() {
   c.tx_desc_auto_clear = true;
   c.mclk_multiple = I2S_MCLK_MULTIPLE_256;
   if (i2s_driver_install(PORT, &c, 0, nullptr) != ESP_OK) return false;
-  i2s_pin_config_t p = {PIN_I2S_MCLK, PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT, I2S_PIN_NO_CHANGE};
+  i2s_pin_config_t p = {PIN_I2S_MCLK, PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_DOUT, PIN_I2S_DIN};
   return i2s_set_pin(PORT, &p) == ESP_OK;
 }
 
@@ -102,6 +107,28 @@ void task(void*) {
     digitalWrite(PIN_AUDIO_EN, HIGH);
   }
 }
+void recorder(void*) {
+  static int16_t buf[512];  // 256 mẫu stereo
+  size_t got;
+  while (true) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    for (int i = 0; i < 6; i++) i2s_read(PORT, buf, sizeof(buf), &got, portMAX_DELAY);  // bỏ tiếng cũ còn trong DMA
+    size_t n = 0;
+    while (n < clipWant && !recStop) {
+      i2s_read(PORT, buf, sizeof(buf), &got, portMAX_DELAY);
+      float sum = 0;
+      for (size_t k = 0; k + 1 < got / 2 && n < clipWant; k += 2) {
+        clipBuf[n++] = buf[k];
+        sum += (float)buf[k] * buf[k];
+      }
+      clipLen = n;
+      const float v = min(1.f, sqrtf(sqrtf(sum / 256) / 250));  // giọng nói bình thường khoảng 50..250
+      level = max(v, level * 0.8f);
+    }
+    level = 0;
+    recBusy = false;
+  }
+}
 }  // namespace
 
 bool init() {
@@ -110,8 +137,27 @@ bool init() {
   if (!initI2s() || !initCodec()) return false;
   queue = xQueueCreate(2, sizeof(Request));
   if (queue && xTaskCreatePinnedToCore(task, "audio", 4096, nullptr, 5, nullptr, 0) != pdPASS) queue = nullptr;
+  clipBuf = (int16_t*)ps_malloc(MIC_RATE * MIC_MAX_SECONDS * sizeof(int16_t));
+  if (clipBuf) xTaskCreatePinnedToCore(recorder, "mic", 4096, nullptr, 6, &recTask, 0);
   return queue;
 }
+
+bool record(int seconds) {
+  if (!recTask || recBusy) return false;
+  clipWant = (size_t)MIC_RATE * constrain(seconds, 1, MIC_MAX_SECONDS);
+  clipLen = 0;
+  recStop = false;
+  recBusy = true;
+  xTaskNotifyGive(recTask);
+  return true;
+}
+bool recording() { return recBusy; }
+const int16_t* clip(size_t& samples) {
+  samples = clipLen;
+  return clipBuf;
+}
+void stopRecord() { recStop = true; }
+float micLevel() { return level; }
 
 bool ready() { return queue; }
 

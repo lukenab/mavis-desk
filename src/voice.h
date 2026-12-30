@@ -1,0 +1,17 @@
+#pragma once
+#include <Arduino.h>
+
+// Một lượt nói chuyện: chạm linh vật -> thu mic -> máy tính nghe, trả lời
+namespace voice {
+enum State : uint8_t { OFF, LISTEN, THINK, ANSWER };
+
+State state();
+uint32_t since();  // ms ở trạng thái hiện tại
+bool start();
+void close();     // hủy khi đang nghe hoặc đang chờ, đóng câu trả lời
+void stopMic();   // máy tính báo cậu đã nói xong
+void answer(bool ok, const char* heard, const char* text);
+void poll();
+extern bool ok;
+extern char heard[200], text[500];
+}  // namespace voice

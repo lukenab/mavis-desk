@@ -1,6 +1,7 @@
 # Vẽ docs/preview.png: mô phỏng tay src/ui.cpp (cùng toạ độ, cùng font) với dữ liệu mẫu.
 # Sửa LoginPage.tsx thì phải sửa cả file này.
 # python tools/make_preview.py docs/preview.png
+import math
 import sys
 from PIL import Image, ImageDraw, ImageFont
 def F(sz,w):
@@ -58,7 +59,7 @@ def home(wait=0,n=0):
     s=S(); s.head('Trợ lý Claude'); s.mas(54,67 if n else 76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
     s.agents(n); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
 def multi():
-    s=S(); s.head('Trợ lý Claude'); s.mas(54,76,0); s.put(f15,106,33,CORAL,'2 phiên đang làm',206)
+    s=S(); s.head('Trợ lý Claude'); s.mas(54,67,0); s.C(f12,54,107,DIM,'Chạm để nói'); s.put(f15,106,33,CORAL,'2 phiên đang làm',206)
     for i,(n,ac,st) in enumerate([('Thêm trang đăng nhập cho web','Sửa LoginPage.tsx','4/5'),('Viết tài liệu API','Đọc openapi.yaml','2/6')]):
         y=54+i*33; s.rr(106,y+3,3,26,1,CORAL); s.put(f12,115,y,TEXT,n,169); s.R(f12,312,y,DIM,st); s.put(f12,115,y+15,DIM,ac,197)
     s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
@@ -72,6 +73,15 @@ for i,(n,ac,t) in enumerate([('Tìm chỗ xử lý phiên đăng nhập','Đọc
 e.prog(12,187,296,4,5,CORAL); e.nav(1)
 c=S(); c.head('Cài đặt'); c.step(0,'Độ sáng','78%'); c.step(1,'Âm lượng','60%'); c.but(2,'Đèn báo','Bật',1); c.but(3,'Im lúc 22g-7g','Bật',1); c.but(4,'Hướng màn hình','Lật ngược'); c.but(5,'Hạn mức: 1p trước','Cập nhật'); c.nav(2)
 d=home(1); d.rr(12,48,296,122,10,BG); d.rr(13,49,294,120,10,CARD,AMBER); d.put(f15,26,60,AMBER,'Claude cần cậu'); d.wrap(f12,26,86,268,3,17,TEXT,'Rà soát lỗi thanh toán: Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub'); d.R(f12,296,146,DIM,'Chạm để đóng')
-L=[a,b,e,d,c,multi()]; o=Image.new('RGB',(2*3*328+8,2*2*248+8),'#6b7280')
+def voice(st,q='',t=''):
+    s=S(); s.head('Trợ lý Claude'); s.mas(54,74 if st==0 else 76,0)
+    if st==0:
+        s.d.rounded_rectangle((8,30,99,121),14,outline=TEAL,width=2); s.d.ellipse((106,41,114,49),fill=RED); s.put(f15,121,36,TEXT,'Đang nghe cậu')
+        for i in range(26): h=int(4+30*abs(math.sin(i*.9)*math.sin(i*.33+.4))); s.rr(106+i*8,76-h//2,4,h,2,TEAL)
+        s.put(f12,106,104,DIM,'Nói xong tự dừng. Chạm: hủy',206)
+    else:
+        s.rr(100,32,218,90,8,CARD); s.d.polygon([(100,68),(100,82),(93,75)],fill=CARD); s.put(f12,108,37,DIM,f'“{q}”',200); s.d.line((108,54,308,54),fill=LINE); s.wrap(f12,108,58,200,4,15,TEXT,t)
+    s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
+L=[a,multi(),b,e,d,c,voice(0),voice(1,'Còn bao nhiêu hạn mức','Khung 5 giờ còn 38%, làm mới lúc 15:47, 14:17 là hết. Tuần còn 65%, làm mới T2 12g, đủ dùng.'),voice(1,'Nexus đang làm gì','Nexus: Chạy test. Bước 4/6. Đã làm 12 phút. Có 2 trợ lý phụ.')]; o=Image.new('RGB',(2*3*328+8,2*3*248+8),'#6b7280')
 for i,s in enumerate(L): o.paste(s.i.resize((640,480),0),(8+(i%3)*656,8+(i//3)*496))
 o.save(sys.argv[1])

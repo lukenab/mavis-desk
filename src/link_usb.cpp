@@ -1,6 +1,9 @@
+#include <esp_rom_crc.h>
+
 #include "audio.h"
 #include "config.h"
 #include "model.h"
+#include "voice.h"
 
 Model model = {};
 
@@ -25,6 +28,26 @@ void copy(char* dst, size_t n, const char* src) {
 }
 #define COPY(dst, src) copy(dst, sizeof(dst), src)
 
+bool recAnnounce = false;
+
+// CLIP <từ mẫu> <số mẫu> <crc32 hex>\n rồi PCM 16 bit thô, tối đa 1 giây; sai CRC thì máy tính xin lại
+void sendClip(size_t from) {
+  size_t samples;
+  const int16_t* pcm = audio::clip(samples);
+  samples = from < samples ? min<size_t>(samples - from, audio::MIC_RATE) : 0;
+  const uint8_t* p = (const uint8_t*)(pcm + from);
+  const size_t bytes = samples * 2;
+  Serial.setTxTimeoutMs(200);
+  Serial.printf("CLIP %u %u %08x\n", (unsigned)from, (unsigned)samples, (unsigned)esp_rom_crc32_le(0, p, bytes));
+  for (size_t i = 0; i < bytes;) {
+    const size_t w = Serial.write(p + i, min<size_t>(1024, bytes - i));
+    if (!w) break;
+    i += w;
+  }
+  Serial.setTxTimeoutMs(5);
+  send("\n");
+}
+
 void handle(char* s) {
   char* f[12];
   int n = 0;
@@ -37,6 +60,17 @@ void handle(char* s) {
   }
   if (!strcmp(f[0], "PING")) {
     send("HELLO mavis-desk 1\n");
+  } else if (!strcmp(f[0], "REC") && n >= 2) {  // thu mic: REC <giây>, lấy bằng PEEK
+    recAnnounce = audio::record(atoi(f[1]));
+    send(recAnnounce ? "REC OK\n" : "REC BUSY\n");
+  } else if (!strcmp(f[0], "PEEK") && n >= 2) {
+    sendClip(strtoul(f[1], nullptr, 10));
+  } else if (!strcmp(f[0], "TALK")) {  // như chạm linh vật, để thử từ máy tính
+    if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || !voice::start()) send("TALK BUSY\n");
+  } else if (!strcmp(f[0], "STOP")) {
+    voice::stopMic();
+  } else if (!strcmp(f[0], "V") && n >= 4) {
+    voice::answer(f[1][0] == '1', f[2], f[3]);
   } else if (!strcmp(f[0], "SND") && n >= 3) {  // nghe thử: SND <0..3> <âm lượng>
     audio::play((audio::Sound)constrain(atoi(f[1]), 0, audio::SND_COUNT - 1), constrain(atoi(f[2]), 0, 100));
     send(audio::ready() ? "SND OK\n" : "SND NO_CODEC\n");
@@ -109,6 +143,10 @@ void send(const char* text) {
 }
 
 void poll() {
+  if (recAnnounce && !audio::recording()) {
+    recAnnounce = false;
+    send("RECDONE\n");
+  }
   if (kickMs && millis() - kickMs >= KICK_AFTER_MS) {
     kickMs = 0;
     Serial.print("\n");

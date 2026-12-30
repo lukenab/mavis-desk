@@ -16,7 +16,8 @@
 - **Background commands**: a session stays "working" until its background commands finish. Dev servers, and commands that run over 10 minutes without new output, are not counted.
 - **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
-- **Mascot**: its face follows the current state; tap it for a short summary
+- **Mascot**: its face follows the current state
+- **Voice questions (optional)**: tap the mascot and ask in Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used.
 - **Touch settings**: brightness, volume, LED, quiet hours, screen flip, and usage refresh
 
 ## Hardware
@@ -29,7 +30,7 @@ Sound needs a small speaker on the board's 1.25 mm 2-pin **speaker** socket (4 Î
 | --- | --- |
 | LCD CS / DC / MOSI / SCK / MISO / backlight | 10 / 46 / 11 / 12 / 13 / 45 |
 | Touch SDA / SCL / RST / INT | 16 / 15 / 18 / 17 |
-| I2S MCLK / BCLK / LRCK / DOUT | 4 / 5 / 7 / 8 |
+| I2S MCLK / BCLK / LRCK / DOUT / DIN (mic) | 4 / 5 / 7 / 8 / 6 |
 | Amplifier enable (active low) | 1 |
 | RGB LED / BOOT button | 42 / 0 |
 
@@ -64,12 +65,25 @@ pwsh -NoProfile -File tools/install-autostart.ps1
 
 This adds a `MAVIS` shortcut to your Startup folder and starts the bridge hidden. Delete the shortcut (`Win+R`, `shell:startup`) to turn it off. The log is `bridge/mavis.log`.
 
+### Voice (optional)
+
+Needs about 7 GB of disk space while installing. An NVIDIA GPU is recommended; without one it falls back to the CPU and is slower.
+
+```powershell
+python -m venv .voice/env
+.voice/env/Scripts/python -m pip install faster-whisper transformers torch nvidia-cublas-cu12 nvidia-cudnn-cu12 pyserial psutil
+.voice/env/Scripts/hf download openai/whisper-large-v3-turbo --local-dir .voice/whisper-turbo
+.voice/env/Scripts/ct2-transformers-converter --model .voice/whisper-turbo --output_dir .voice/whisper-turbo-ct2 --quantization float16 --copy_files tokenizer.json preprocessor_config.json
+```
+
+The model loads on the first question and is unloaded after 10 minutes without one. `tools/voice_test.py` measures how well the microphone and the model understand you.
+
 ## Controls
 
 | Action | Result |
 | --- | --- |
 | Tap a tab, swipe sideways, or press BOOT | Change page |
-| Tap the mascot | Show a short summary |
+| Tap the mascot | Ask a question; tap again to cancel |
 | Tap a session | Open its details |
 
 ## Troubleshooting
@@ -82,6 +96,7 @@ This adds a `MAVIS` shortcut to your Startup folder and starts the bridge hidden
 ## Privacy and limitations
 
 - Session names and activity go only over the USB cable. The bridge itself makes no network requests; the `claude` command contacts Anthropic to read your usage.
+- The microphone records only after you tap the mascot (the LED turns red). Audio stays in memory on your PC and is not saved, except by `tools/voice_test.py`, which keeps its clips in `.voice/test`.
 - Session files are an internal Claude Code format and may change in any update.
 - Only Claude Code sessions on this PC appear, not claude.ai chats or cloud sessions.
 - Tested only on Windows 11.

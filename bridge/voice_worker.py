@@ -1,0 +1,93 @@
+"""Tiến trình nghe giọng nói, chạy bằng .voice/env để tách thư viện nặng khỏi cầu nối.
+
+Nhận qua stdin: một dòng JSON, kèm n byte PCM 16 bit 16 kHz nếu có. Trả lời mỗi lệnh một dòng JSON.
+  {"op": "audio", "reset": bool, "n": byte}  -> {"speech": bool, "tail": giây im sau tiếng nói cuối}
+  {"op": "text", "words": "gợi ý"}           -> {"text": câu nghe được}
+Âm thanh chỉ nằm trong bộ nhớ, không ghi ra đĩa.
+"""
+import json
+import os
+import sys
+import threading
+from pathlib import Path
+
+ENV = Path(__file__).resolve().parent.parent / ".voice"
+for d in (ENV / "env/Lib/site-packages/nvidia").glob("*/bin"):
+    os.environ["PATH"] = f"{d}{os.pathsep}{os.environ['PATH']}"
+os.environ["HF_HUB_OFFLINE"] = "1"
+
+import numpy as np
+
+RATE = 16000
+
+
+def normalize(pcm):
+    x = pcm.astype(np.float32) / 32768
+    if len(x):
+        x -= x.mean()
+        x *= min(0.5 / max(float(np.abs(x).max()), 1e-4), 60)  # mic nhỏ tiếng nên kéo lên, tối đa 60 lần
+    return x
+
+
+def speech_tail(pcm):
+    """(có tiếng người không, đã im bao nhiêu giây kể từ tiếng cuối)"""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    if len(pcm) < RATE // 4:
+        return False, 0.0
+    found = get_speech_timestamps(normalize(pcm), VadOptions(min_silence_duration_ms=300, speech_pad_ms=0))
+    return (True, (len(pcm) - found[-1]["end"]) / RATE) if found else (False, 0.0)
+
+
+def transcribe(model, pcm, words=None):
+    parts, _ = model.transcribe(normalize(pcm), language="vi", beam_size=5, condition_on_previous_text=False,
+                                vad_filter=True, hotwords=words)  # không lọc im lặng thì Whisper bịa chữ
+    return " ".join(p.text.strip() for p in parts)
+
+
+def load_model():
+    from faster_whisper import WhisperModel
+    path = str(ENV / "whisper-turbo-ct2")
+    try:
+        model = WhisperModel(path, device="cuda", compute_type="int8_float16")
+        list(model.transcribe(np.zeros(RATE, dtype=np.float32), language="vi")[0])  # lỗi thiếu thư viện GPU chỉ hiện lúc này
+        return model, "card đồ họa"
+    except (RuntimeError, ValueError) as e:
+        print("Không dùng được card đồ họa, chuyển sang CPU:", e, file=sys.stderr, flush=True)
+        return WhisperModel(path, device="cpu", compute_type="int8"), "CPU"
+
+
+def main():
+    out, sys.stdout = sys.stdout, sys.stderr
+    loaded = {}
+
+    def load():
+        try:
+            loaded["model"] = load_model()[0]
+        except Exception as e:
+            loaded["error"] = str(e)
+
+    speech_tail(np.zeros(RATE, dtype="<i2"))  # mở sẵn bộ lọc tiếng người trước mô hình lớn
+    loader = threading.Thread(target=load, daemon=True)
+    loader.start()
+    clip = b""
+    for line in iter(sys.stdin.buffer.readline, b""):
+        cmd = json.loads(line)
+        try:
+            if cmd["op"] == "audio":
+                clip = (b"" if cmd["reset"] else clip) + sys.stdin.buffer.read(cmd["n"])
+                speech, tail = speech_tail(np.frombuffer(clip, dtype="<i2"))
+                reply = dict(speech=speech, tail=round(tail, 2))
+            else:
+                loader.join()
+                if "error" in loaded:
+                    raise RuntimeError(loaded["error"])
+                reply = dict(text=transcribe(loaded["model"], np.frombuffer(clip, dtype="<i2"), cmd.get("words")))
+        except Exception as e:
+            reply = dict(error=str(e))
+        out.write(json.dumps(dict(reply, id=cmd.get("id"))) + "\n")
+        out.flush()
+    os._exit(0)  # cầu nối đã đóng: thoát ngay, trả bộ nhớ card đồ họa
+
+
+if __name__ == "__main__":
+    main()

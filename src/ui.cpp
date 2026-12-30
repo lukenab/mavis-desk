@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "fonts.h"
 #include "model.h"
+#include "voice.h"
 
 namespace ui {
 Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true};
@@ -32,8 +33,7 @@ void loadFont(Font& f, const uint8_t* p, size_t n, int adv) {
 enum Page { HOME, JOBS, SETUP, PAGE_COUNT };
 int page = HOME;
 char detailId[12] = "";  // đang xem chi tiết phiên nào
-uint32_t speechMs = 0, refreshMs = 0;
-int speechIdx = 0;
+uint32_t refreshMs = 0;
 void (*notifySettings)() = nullptr;
 
 // ---- chữ: font đơn cách nên bề rộng = số ký tự * adv ----
@@ -251,28 +251,38 @@ void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_
   }
 }
 
-String speech() {
-  if (!model.five.valid) return "Tui đang chờ số liệu hạn mức từ máy tính.";
-  char b[220];
-  const int l5 = 100 - max(0, model.five.pct), lw = 100 - max(0, model.week.pct);
-  if (speechIdx % 3 == 1) {
-    const bool five = model.five.eta > 0;
-    const Usage& u = five ? model.five : model.week;
-    if (u.pct >= 100)
-      snprintf(b, sizeof(b), "Hạn mức %s đã hết, cậu chờ làm mới nhé.", five ? "5 giờ" : "tuần");
-    else if (u.eta > 0 && u.reset > u.eta)
-      snprintf(b, sizeof(b), "Với nhịp này, %s là hết %s, sớm hơn giờ làm mới %s.", etaText(u.eta).c_str(),
-               five ? "khung 5 giờ" : "hạn mức tuần", span(u.reset - u.eta).c_str());
-    else if (model.five.eta < 0)
-      return "Tui chưa đủ số liệu để dự báo khung 5 giờ.";
-    else
-      return "Với nhịp này, cậu đủ dùng tới giờ làm mới.";
-  } else if (speechIdx % 3 == 2) {
-    snprintf(b, sizeof(b), "Khung 5 giờ còn %d%%, tuần này còn %d%%.", l5, lw);
+// Chỗ bên phải linh vật trong lúc nói chuyện
+void drawVoice(LGFX_Sprite& g, int x, int w) {
+  static float bars[26];
+  static uint32_t lastMs = 0;
+  const uint32_t ms = voice::since();
+  if (voice::state() == voice::LISTEN) {
+    if (millis() - lastMs > 45) {
+      if (ms < 100) memset(bars, 0, sizeof(bars));
+      lastMs = millis();
+      memmove(bars, bars + 1, sizeof(bars) - sizeof(bars[0]));
+      bars[25] = audio::micLevel();
+    }
+    if (ms % 1000 < 600) g.fillCircle(x + 4, 45, 4, RED);
+    put(g, f15, x + 15, 36, TEXT, "Đang nghe cậu");
+    for (int i = 0; i < 26; i++) {
+      const int h = 4 + (int)(30 * bars[i]);
+      g.fillRoundRect(x + i * 8, 76 - h / 2, 4, h, 2, TEAL);
+    }
+    put(g, f12, x, 104, DIM, "Nói xong tự dừng. Chạm: hủy", w);
+  } else if (voice::state() == voice::THINK) {
+    put(g, f15, x, 42, TEAL, "Đang hiểu câu nói", w);
+    for (int i = 0; i < 3; i++) g.fillCircle(x + 4 + i * 16, 78, 4, (int)(ms / 300 % 3) == i ? TEAL : LINE);
+    if (ms > 2000) put(g, f12, x, 98, DIM, "Lần đầu chờ thêm vài giây", w);
   } else {
-    snprintf(b, sizeof(b), "Có %d phiên đang mở, %d phiên đang chạy.", model.jobTotal, model.active);
+    g.fillRoundRect(x - 6, 32, w + 12, 90, 8, CARD);
+    g.fillTriangle(x - 6, 68, x - 6, 82, x - 13, 75, CARD);
+    char b[210];
+    snprintf(b, sizeof(b), "“%s”", voice::heard);
+    if (voice::heard[0]) put(g, f12, x + 2, 37, DIM, b, w - 6);
+    g.drawFastHLine(x + 2, 54, w - 6, LINE);
+    wrap(g, f12, x + 2, 58, w - 6, 4, 15, voice::ok ? TEXT : AMBER, voice::text);
   }
-  return b;
 }
 
 // Từ 2 phiên đang chạy: mỗi phiên một dòng tên và một dòng việc đang làm
@@ -300,14 +310,19 @@ void drawHome(LGFX_Sprite& g, float t) {
   header(g, "Trợ lý Claude");
   const bool on = link_usb::online();
   const Job* j = model.jobCount ? &model.jobs[0] : nullptr;
-  const int agents = on ? model.agents : 0;
+  const bool talking = voice::state() != voice::OFF, listening = voice::state() == voice::LISTEN;
+  const int agents = on && !talking ? model.agents : 0;
+  const bool hint = on && !talking && !agents;
   if (agents) miniMascots(g, 54, 107, agents, t);
-  mascot(g, 54, agents ? 67 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t);
+  if (listening) {
+    g.drawRoundRect(8, 30, 92, 92, 14, TEAL);
+    g.drawRoundRect(9, 31, 90, 90, 13, TEAL);
+  }
+  if (hint) putCenter(g, f12, 54, 107, DIM, "Chạm để nói");
+  mascot(g, 54, agents || hint ? 67 : listening ? 74 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t);
   constexpr int X = 106, TW = 206;
-  if (speechMs && millis() - speechMs < 5000) {
-    g.fillRoundRect(X - 6, 40, TW + 10, 72, 8, CARD);
-    g.fillTriangle(X - 6, 66, X - 6, 80, X - 13, 73, CARD);
-    wrap(g, f12, X + 4, 50, TW - 10, 3, 18, TEXT, speech().c_str());
+  if (talking) {
+    drawVoice(g, X, TW);
   } else if (!on) {
     put(g, f15, X, 42, RED, "Mất kết nối", TW);
     wrap(g, f12, X, 66, TW, 3, 16, DIM, "Cậu cắm cáp USB và chạy cầu nối trên máy tính nhé.");
@@ -458,6 +473,7 @@ void tapSetup(int x, int y) {
 }
 
 bool noticeVisible() {
+  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK) return false;
   const Notice& n = model.notice;
   if (!n.kind) return false;
   const uint32_t age = millis() - n.ms;
@@ -527,9 +543,10 @@ void tap(int x, int y) {
   }
   if (page == HOME) {
     if (y > 32 && y < 122) {
-      if (x < 100) {  // chạm linh vật: nói tóm tắt
-        speechIdx++;
-        speechMs = millis() | 1;
+      if (voice::state() != voice::OFF) {
+        voice::close();
+      } else if (x < 100) {  // chạm linh vật: nói chuyện
+        voice::start();
       } else if (model.jobCount) {
         strlcpy(detailId, model.jobs[0].id, sizeof(detailId));
         page = JOBS;
@@ -549,6 +566,7 @@ void tap(int x, int y) {
 
 void draw(LGFX_Sprite& g, float t) {
   g.fillScreen(BG);
+  if (page != HOME && voice::state() != voice::OFF) voice::close();  // rời trang giữa lúc nói
   if (page == HOME) drawHome(g, t);
   else if (page == JOBS) drawJobs(g);
   else drawSetup(g);
