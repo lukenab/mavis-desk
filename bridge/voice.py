@@ -59,6 +59,22 @@ def find_session(heard, items):
     return best
 
 
+# Câu hỏi ngày giờ chỉ gồm các chữ này. Có chữ lạ ("ở Tokyo", "họp") là hỏi chuyện khác, không đoán bừa.
+CLOCK_WORDS = set("""what which s is it the time date day today tomorrow yesterday now right current currently please can could
+you tell me do know have and of month year hey mavis marvis was will be
+bay gio hien tai la may roi hom nay qua ngay mai thu bao nhieu thang nam gi vay nhi a cho toi tui minh biet xem di oi voi va""".split())
+
+
+def ask_clock(q):
+    """Hỏi ngày giờ thì trả về (hỏi giờ, hỏi ngày, lệch mấy ngày), không thì None."""
+    if not set(q.split()) <= CLOCK_WORDS:
+        return None
+    days = 1 if re.search(r"\b(tomorrow|ngay mai|mai)\b", q) else -1 if re.search(r"\b(yesterday|hom qua)\b", q) else 0
+    hour = bool(re.search(r"\btime\b|\b(may|bao nhieu|ngay) gio\b|\bgio hien tai\b", q)) and not days
+    date = bool(re.search(r"\b(date|day|month|year)\b|\bthu may\b|\b(ngay|thang|nam) (may|gi|bao nhieu|gio|thang)\b", q))
+    return (hour, date, days) if hour or date else None
+
+
 def answer(heard, items, usage):
     """(hiểu được không, chữ hiện trên màn hình, chữ đem đọc)"""
     q = re.sub(r"^((hey|hi|hello|ok|okay) (mavis|marvis|jarvis)\b|(mavis|marvis|jarvis) (?=what|how|which|when|is|are|any|do)) ?", "",
@@ -69,6 +85,8 @@ def answer(heard, items, usage):
                  r"|\bkhung (5|nam)\b"
                  r"|\b(limits?|quota|allowance)\b|\bhow much\b.*\b(left|remain\w*)\b|\bwhen\b.*\bresets?\b", q):
         return True, *butler.usage(q, usage)
+    if when := ask_clock(q):
+        return True, *butler.clock(*when)
     asks = re.search(r"\b(dang|lam gi|sao roi|the nao|toi dau|den dau|xong chua|bao lau|tien do|ra sao"
                      r"|doing|status|progress|working on|going|how far|how long|how s|how is|what s|what is|done|finished)\b", q)
     if asks and (s := find_session(q, items)):

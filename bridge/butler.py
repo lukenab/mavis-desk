@@ -2,7 +2,7 @@
 tên phiên có dấu tiếng Việt vẫn hiện đủ, nhưng không đọc và không gửi ra ngoài. Màn hình chứa 4 dòng, 28 chữ mỗi dòng."""
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from random import choice
 
 import mavis
@@ -141,6 +141,18 @@ def usage(q, u):
     if left >= 60:
         return same(choice((f"Plenty in reserve, sir. {left} percent{end}.", f"{left} percent left, sir{end}.")))
     return same(f"{left} percent left, sir{end}.")
+
+
+def clock(time_too, date_too, days=0, now=None):
+    """Giờ và ngày của máy tính. Màn hình ghi 15:47 cho khớp đồng hồ, đọc thì nói 3:47 PM."""
+    now = now or datetime.now()
+    day = now + timedelta(days=days)
+    date = f"{day:%A}, {day:%B} {day.day}"
+    if not time_too:
+        return same(f"{date}, sir.")
+    spoken = f"{now.hour % 12 or 12}{f':{now:%M}' if now.minute else ''} {'AM' if now.hour < 12 else 'PM'}"
+    end = f", sir. {date}." if date_too else ", sir."
+    return f"It's {now:%H:%M}{end}", f"It's {spoken}{end}"
 
 
 def greet(hour):

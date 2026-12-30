@@ -97,6 +97,27 @@ class Answers(unittest.TestCase):
                     a = self.ask(q, items)[1]
                     self.assertLessEqual(len(textwrap.wrap(a, 28)), 4, a)
 
+    def test_date_and_time(self):
+        hour, date = r"It's \d\d:\d\d, sir\.", r"[A-Z]\w+day, [A-Z]\w+ \d+, sir\."
+        both = r"It's \d\d:\d\d, sir\. [A-Z]\w+day, [A-Z]\w+ \d+\."
+        for want, asked in ((hour, ("What time is it?", "Mavis, what's the time?", "Can you tell me the time please?", "Mấy giờ rồi?",
+                                    "Bây giờ là mấy giờ")),
+                            (date, ("What day is it today?", "What's the date?", "What's today's date?", "Hôm nay là thứ mấy?",
+                                    "Hôm nay ngày bao nhiêu", "What day is tomorrow?", "Ngày mai là thứ mấy")),
+                            (both, ("Ngày giờ hôm nay", "What is the date and time?"))):
+            for q in asked:
+                ok, a, _ = self.ask(q)
+                self.assertTrue(ok, q)
+                self.assertRegex(a, f"^{want}$", q)
+        for q in ("What time is it in Tokyo?", "Mấy giờ họp nhóm?", "What time is the meeting?", "Bây giờ", "Tell me"):
+            self.assertFalse(self.ask(q)[0], q)
+        self.assertRegex(self.ask("When does my limit reset today?")[1], "^At |^On ")
+        at = voice.butler.datetime(2026, 12, 31, 15, 5)
+        self.assertEqual(voice.butler.clock(True, True, now=at), ("It's 15:05, sir. Thursday, December 31.",
+                                                                 "It's 3:05 PM, sir. Thursday, December 31."))
+        self.assertEqual(voice.butler.clock(False, True, 1, at)[0], "Friday, January 1, sir.")
+        self.assertEqual(voice.butler.clock(True, False, now=at.replace(hour=0, minute=0))[1], "It's 12 AM, sir.")
+
     def test_refuses_the_rest(self):
         for q in ("Chạy test cho dự án Nexus", "Hôm nay nhóm mình có việc gì trên Jira?", "Tóm tắt giúp tôi các commit hôm nay",
                   "Tắt âm báo tới 7 giờ sáng mai", "Mở nhạc đi", ""):
