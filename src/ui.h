@@ -8,6 +8,7 @@ struct Settings {
   bool led;
   uint8_t volume;  // 0..100, 0 = tắt tiếng
   bool night;      // im lặng từ QUIET_FROM tới QUIET_TO
+  bool speak;      // đọc câu trả lời thành tiếng
 };
 extern Settings settings;
 

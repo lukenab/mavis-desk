@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "config.h"
 #include "model.h"
+#include "ui.h"
 #include "voice.h"
 
 Model model = {};
@@ -29,6 +30,38 @@ void copy(char* dst, size_t n, const char* src) {
 #define COPY(dst, src) copy(dst, sizeof(dst), src)
 
 bool recAnnounce = false;
+
+// W <từ mẫu> <số mẫu> <crc32 hex>\n rồi PCM thô. Trả lời "W <mẫu cần tiếp theo>": sai thì máy tính gửi lại.
+constexpr uint32_t RAW_STALL_MS = 400;
+size_t rawFrom = 0, rawBytes = 0, rawGot = 0;  // rawBytes > 0: đang nhận dữ liệu thô
+uint32_t rawCrc = 0, rawMs = 0;
+
+void rawReply() {
+  char b[24];
+  if (audio::saying()) snprintf(b, sizeof(b), "W %u\n", (unsigned)audio::sayReceived());
+  else strcpy(b, "W STOP\n");
+  rawBytes = 0;
+  send(b);
+}
+
+void pollRaw() {
+  static uint8_t trash[512];
+  const bool keep = audio::saying() && rawFrom == audio::sayReceived() && rawFrom + rawBytes / 2 <= audio::SAY_MAX;
+  uint8_t* dst = (uint8_t*)(audio::sayBuffer() + rawFrom);
+  while (rawGot < rawBytes && Serial.available() > 0) {
+    const size_t want = min<size_t>(rawBytes - rawGot, Serial.available());
+    const size_t n = keep ? Serial.read(dst + rawGot, want) : Serial.read(trash, min(want, sizeof(trash)));
+    if (!n) break;
+    rawGot += n;
+    rawMs = millis();
+  }
+  if (rawGot == rawBytes) {
+    if (keep && esp_rom_crc32_le(0, dst, rawBytes) == rawCrc) audio::sayCommit(rawFrom + rawBytes / 2);
+    rawReply();
+  } else if (millis() - rawMs > RAW_STALL_MS) {
+    rawReply();
+  }
+}
 
 // CLIP <từ mẫu> <số mẫu> <crc32 hex>\n rồi PCM 16 bit thô, tối đa 1 giây; sai CRC thì máy tính xin lại
 void sendClip(size_t from) {
@@ -71,6 +104,15 @@ void handle(char* s) {
     voice::stopMic();
   } else if (!strcmp(f[0], "V") && n >= 4) {
     voice::answer(f[1][0] == '1', f[2], f[3]);
+  } else if (!strcmp(f[0], "SAY") && n >= 2) {  // SAY 0: chỉ hỏi có được phát không; SAY <số mẫu>: bắt đầu
+    const size_t samples = strtoul(f[1], nullptr, 10);
+    send(voice::canSpeak() && (!samples || audio::sayBegin(samples, ui::settings.volume)) ? "SAY OK\n" : "SAY NO\n");
+  } else if (!strcmp(f[0], "W") && n >= 4) {
+    rawFrom = strtoul(f[1], nullptr, 10);
+    rawBytes = strtoul(f[2], nullptr, 10) * 2;
+    rawCrc = strtoul(f[3], nullptr, 16);
+    rawGot = 0;
+    rawMs = millis();
   } else if (!strcmp(f[0], "SND") && n >= 3) {  // nghe thử: SND <0..3> <âm lượng>
     audio::play((audio::Sound)constrain(atoi(f[1]), 0, audio::SND_COUNT - 1), constrain(atoi(f[2]), 0, 100));
     send(audio::ready() ? "SND OK\n" : "SND NO_CODEC\n");
@@ -130,7 +172,7 @@ void handle(char* s) {
 }  // namespace
 
 void init() {
-  Serial.setRxBufferSize(8192);
+  Serial.setRxBufferSize(32768);  // đủ một đoạn tiếng 16000 byte cộng một gói tin
   Serial.begin(115200);
   Serial.setTxTimeoutMs(5);  // không treo giao diện khi máy tính không đọc cổng
 }
@@ -151,13 +193,15 @@ void poll() {
     kickMs = 0;
     Serial.print("\n");
   }
-  while (Serial.available() > 0) {
+  if (rawBytes) pollRaw();
+  while (!rawBytes && Serial.available() > 0) {
     const char c = (char)Serial.read();
     if (c == '\n') {
       line[len] = 0;
       if (len && !overflow) handle(line);
       len = 0;
       overflow = false;
+      if (rawBytes) pollRaw();
     } else if (c != '\r') {
       if (len < sizeof(line) - 1) line[len++] = c;
       else overflow = true;

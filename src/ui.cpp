@@ -6,7 +6,7 @@
 #include "voice.h"
 
 namespace ui {
-Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true};
+Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true};
 
 namespace {
 constexpr uint16_t rgb(uint32_t c) {
@@ -161,7 +161,8 @@ void progress(LGFX_Sprite& g, int x, int y, int w, const Job& j) {
 }
 
 // Linh vật: nét mặt đổi theo trạng thái
-void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t) {  // mood: JobState, 3 = mất kết nối
+// mood: JobState, 3 = mất kết nối; mouth: độ mở miệng khi đang đọc 0..1, -1 = không đọc
+void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t, float mouth = -1) {
   const uint16_t body = mood == 3 ? DIM : mood == JOB_WAITING ? AMBER : CORAL;
   const int bob = mood == 3 ? 0 : (int)roundf(sinf(t * (mood == JOB_IDLE ? 1.5f : 4.f)) * 2.f);
   cy += bob;
@@ -184,7 +185,8 @@ void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t) {  // mood: JobSt
       g.fillRoundRect(ex - 4, ey - 7, 8, mood == JOB_WAITING ? 16 : 13, 4, DARK);
     }
   }
-  if (mood == JOB_WAITING) g.fillCircle(cx, cy + 14, 4, DARK);
+  if (mouth >= 0) g.fillEllipse(cx, cy + 14, 7, 1 + (int)(5 * mouth), DARK);
+  else if (mood == JOB_WAITING) g.fillCircle(cx, cy + 14, 4, DARK);
   else if (mood != 3) g.fillRoundRect(cx - 6, cy + 11, 12, 3, 1, DARK);
 }
 
@@ -285,6 +287,21 @@ void drawVoice(LGFX_Sprite& g, int x, int w) {
   }
 }
 
+// Sóng âm dưới linh vật lúc đang đọc
+void speechBars(LGFX_Sprite& g, int cx, int cy) {
+  static float bars[9];
+  static uint32_t lastMs = 0;
+  if (millis() - lastMs > 45) {
+    lastMs = millis();
+    memmove(bars, bars + 1, sizeof(bars) - sizeof(bars[0]));
+    bars[8] = audio::sayLevel();
+  }
+  for (int i = 0; i < 9; i++) {
+    const int h = 3 + (int)(14 * bars[i]);
+    g.fillRoundRect(cx - 26 + i * 6, cy - h / 2, 3, h, 1, TEAL);
+  }
+}
+
 // Từ 2 phiên đang chạy: mỗi phiên một dòng tên và một dòng việc đang làm
 void activeJobs(LGFX_Sprite& g, int x, int w) {
   char b[48];
@@ -319,7 +336,10 @@ void drawHome(LGFX_Sprite& g, float t) {
     g.drawRoundRect(9, 31, 90, 90, 13, TEAL);
   }
   if (hint) putCenter(g, f12, 54, 107, DIM, "Chạm để nói");
-  mascot(g, 54, agents || hint ? 67 : listening ? 74 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t);
+  const bool speaking = talking && audio::saying();
+  if (speaking) speechBars(g, 54, 111);
+  mascot(g, 54, speaking ? 62 : agents || hint ? 67 : listening ? 74 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t,
+         speaking ? audio::sayLevel() : -1);
   constexpr int X = 106, TW = 206;
   if (talking) {
     drawVoice(g, X, TW);
@@ -431,6 +451,17 @@ void buttonTile(LGFX_Sprite& g, int i, const char* label, const char* value, boo
   putCenter(g, f12, x + 74, y + 5, on ? DARK : TEXT, value);
 }
 
+// Ô có hai công tắc
+void pairTile(LGFX_Sprite& g, int i, const char* a, bool aOn, const char* b, bool bOn) {
+  const int x = tile(g, i, a), y = TILE_Y + i / 2 * TILE_H + 22;
+  putRight(g, f12, x + 138, y - 17, DIM, b);
+  for (int k = 0; k < 2; k++) {
+    const bool on = k ? bOn : aOn;
+    g.fillRoundRect(x + 8 + k * 69, y, 63, 25, 6, on ? CORAL : LINE);
+    putCenter(g, f12, x + 39 + k * 69, y + 5, on ? DARK : TEXT, on ? "Bật" : "Tắt");
+  }
+}
+
 void drawSetup(LGFX_Sprite& g) {
   header(g, "Cài đặt");
   char b[48];
@@ -439,7 +470,7 @@ void drawSetup(LGFX_Sprite& g) {
   snprintf(b, sizeof(b), "%d%%", settings.volume);
   if (!audio::ready()) stepTile(g, 1, "Âm lượng", "Lỗi", RED);
   else stepTile(g, 1, "Âm lượng", settings.volume ? b : "Tắt", settings.volume ? TEXT : RED);
-  buttonTile(g, 2, "Đèn báo", settings.led ? "Bật" : "Tắt", settings.led);
+  pairTile(g, 2, "Đèn báo", settings.led, "Giọng đọc", settings.speak);
   snprintf(b, sizeof(b), "Im lúc %dg-%dg", QUIET_FROM, QUIET_TO);
   buttonTile(g, 3, b, settings.night ? "Bật" : "Tắt", settings.night);
   buttonTile(g, 4, "Hướng màn hình", "Lật ngược");
@@ -461,7 +492,10 @@ void tapSetup(int x, int y) {
       settings.volume = constrain((int)settings.volume + dir * 20, 0, 100);
       audio::play(audio::SND_CLICK, settings.volume);
       break;
-    case 2: settings.led = !settings.led; break;
+    case 2:
+      if (dir < 0) settings.led = !settings.led;
+      else settings.speak = !settings.speak;
+      break;
     case 3: settings.night = !settings.night; break;
     case 4: settings.rotation = settings.rotation == 1 ? 3 : 1; break;
     default:
@@ -473,7 +507,7 @@ void tapSetup(int x, int y) {
 }
 
 bool noticeVisible() {
-  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK) return false;
+  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying()) return false;
   const Notice& n = model.notice;
   if (!n.kind) return false;
   const uint32_t age = millis() - n.ms;

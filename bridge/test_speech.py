@@ -1,0 +1,43 @@
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+import speech
+
+
+class Speech(unittest.TestCase):
+    def test_key_is_encrypted_on_disk(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(speech, "KEY_FILE", Path(d) / "k/eleven.key"):
+            speech.save_key("bi-mat-123")
+            self.assertNotIn(b"bi-mat", speech.KEY_FILE.read_bytes())
+            self.assertEqual(speech.load_key(), "bi-mat-123")
+
+    def test_eleven_error_is_readable(self):
+        for body, want in ((b'{"detail":{"status":"x","message":"can goi tra tien"}}', "can goi tra tien"), (b"<html>", "Payment")):
+            err = speech.urllib.error.HTTPError("u", 402, "Payment", {}, io.BytesIO(body))
+            with mock.patch.object(speech.urllib.request, "urlopen", side_effect=err):
+                with self.assertRaisesRegex(RuntimeError, want):
+                    speech.eleven("a", "k")
+
+    def test_same_sentence_is_paid_once(self):
+        tone = (np.sin(np.arange(16000) / 8) * 9000).astype("<i2").tobytes()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(speech, "SAID", Path(d) / "said"), \
+             mock.patch.object(speech, "load_key", return_value="k"), mock.patch.object(speech, "KEEP", 2), \
+             mock.patch.object(speech, "eleven", return_value=tone) as made:
+            first = speech.say("Hello, sir.")
+            self.assertEqual(first, speech.say("Hello, sir."))
+            self.assertEqual(made.call_count, 1)
+            for t in "abc":
+                speech.say(t)
+            self.assertEqual(len(list(speech.SAID.iterdir())), 2)
+        self.assertEqual(len(first), 32000 + 8000)  # thêm 0,25 giây tiếng dội
+        self.assertLessEqual(np.abs(np.frombuffer(first, "<i2")).max(), 30200)
+        self.assertEqual(speech.machine(bytes(100)), bytes(100))
+
+
+if __name__ == "__main__":
+    unittest.main()

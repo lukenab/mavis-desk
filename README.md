@@ -17,8 +17,9 @@
 - **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state
-- **Voice questions (optional)**: tap the mascot and ask in Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used.
-- **Touch settings**: brightness, volume, LED, quiet hours, screen flip, and usage refresh
+- **Voice questions (optional)**: tap the mascot and ask in Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used. Answers appear in English, in the manner of a butler.
+- **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
+- **Touch settings**: brightness, volume, LED, spoken answers, quiet hours, screen flip, and usage refresh
 
 ## Hardware
 
@@ -78,12 +79,22 @@ python -m venv .voice/env
 
 The model loads on the first question and is unloaded after 10 minutes without one. `tools/voice_test.py` measures how well the microphone and the model understand you.
 
+### Spoken answers (optional)
+
+Needs an [ElevenLabs](https://elevenlabs.io) account; the free plan works with a voice you designed yourself, but not with library voices.
+
+1. Design a voice in ElevenLabs and put its ID in `VOICE` in `bridge/speech.py`.
+2. Create an API key with only **Text to Speech** access and a credit limit.
+3. Run `python tools/eleven_voice.py` and paste the key when asked. It is stored encrypted for your Windows account.
+
+An answer costs about half a credit per character, and repeated sentences are reused from `.voice/said`. Speech starts 1.5 to 3 seconds after the text. Without a key, a network connection, or credits, you still get the text.
+
 ## Controls
 
 | Action | Result |
 | --- | --- |
 | Tap a tab, swipe sideways, or press BOOT | Change page |
-| Tap the mascot | Ask a question; tap again to cancel |
+| Tap the mascot | Ask a question; tap again to cancel, or to stop a spoken answer |
 | Tap a session | Open its details |
 
 ## Troubleshooting
@@ -95,7 +106,7 @@ The model loads on the first question and is unloaded after 10 minutes without o
 
 ## Privacy and limitations
 
-- Session names and activity go only over the USB cable. The bridge itself makes no network requests; the `claude` command contacts Anthropic to read your usage.
+- Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Otherwise the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
 - The microphone records only after you tap the mascot (the LED turns red). Audio stays in memory on your PC and is not saved, except by `tools/voice_test.py`, which keeps its clips in `.voice/test`.
 - Session files are an internal Claude Code format and may change in any update.
 - Only Claude Code sessions on this PC appear, not claude.ai chats or cloud sessions.

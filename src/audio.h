@@ -15,4 +15,14 @@ bool recording();
 void stopRecord();
 const int16_t* clip(size_t& samples);  // phần đã thu được, đọc được cả khi đang thu
 float micLevel();                      // độ lớn hiện tại, 0..1, để vẽ sóng âm
+
+// Đọc câu trả lời: máy tính gửi PCM 16 kHz dần vào PSRAM, phát ngay khi có đoạn đầu
+constexpr size_t SAY_MAX = 16000 * 20;
+bool sayBegin(size_t samples, uint8_t volume);
+int16_t* sayBuffer();
+size_t sayReceived();
+void sayCommit(size_t samples);  // đã nhận đúng tới mẫu này
+void sayStop();
+bool saying();
+float sayLevel();  // độ lớn đang phát, 0..1
 }  // namespace audio

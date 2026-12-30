@@ -1,4 +1,4 @@
-"""Nói chuyện với Mavis: thu từ mic của board, nhận giọng trên máy, trả lời từ dữ liệu có sẵn (0 token)."""
+"""Nói chuyện với Mavis: thu từ mic của board, nhận giọng trên máy, trả lời từ dữ liệu có sẵn (0 token), rồi đọc lên nếu có khóa ElevenLabs."""
 import json
 import queue
 import re
@@ -6,10 +6,13 @@ import subprocess
 import threading
 import time
 import unicodedata
+import zlib
 from difflib import SequenceMatcher
 from pathlib import Path
 
+import butler
 import mavis
+import speech
 from mic import Link
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,7 +22,7 @@ IDLE_LIMIT = 600   # giây không dùng thì đóng mô hình, trả bộ nhớ 
 PAUSE = 0.9        # giây im lặng sau câu nói thì coi như nói xong
 NO_SPEECH = 5      # giây không nghe thấy tiếng người thì thôi
 HINTS = ["hạn mức", "phiên", "Mavis", "Claude"]
-HELP = "Cậu thử hỏi hạn mức, hoặc hỏi phiên nào đang làm gì."
+PART = 8000        # số mẫu mỗi đoạn tiếng gửi sang board, nửa giây
 
 
 def fold(text):
@@ -55,80 +58,22 @@ def find_session(heard, items):
     return best
 
 
-def spoken(sec):
-    m = int(sec) // 60
-    return "chưa tới 1 phút" if m < 1 else f"{m} phút" if m < 60 else mavis.span(sec)
-
-
-def short(s):
-    return mavis.clean(s["name"], 24)
-
-
-def about_session(s):
-    if s["state"] == mavis.IDLE:
-        return f'{short(s)} đang rảnh, đã xong việc.'
-    text = f"{short(s)} đang cần cậu: " if s["state"] == mavis.WAITING else f"{short(s)}: "
-    text += mavis.clean(s["activity"], 55).rstrip(".") + "."
-    if s["total"]:
-        text += f' Bước {s["step"]}/{s["total"]}.'
-    text += f' Đã làm {spoken(s["elapsed"])}.'
-    if s["agents"]:
-        text += f' Có {len(s["agents"])} trợ lý phụ.'
-    return text
-
-
-def about_usage(q, usage):
-    if not usage.value:
-        return "Tui chưa lấy được số hạn mức, cậu thử lại sau nhé."
-    now, parts = time.time(), []
-    week, five = "tuan" in q, bool(re.search(r"\b(5|nam) (gio|h)\b|\b5h\b", q))
-    for key, label in (("five", "Khung 5 giờ"), ("week", "Tuần")):
-        if week != five and week != (key == "week"):
-            continue
-        pct, reset = usage.value[key]
-        if pct < 0:
-            continue
-        text = f"{label} còn {max(0, 100 - pct)}%"
-        if reset > now:
-            text += f", làm mới {when(reset, now)}"
-        eta = mavis.forecast(pct, reset, mavis.WINDOWS[key], usage.fetched)[0]
-        text += f", {mavis.eta_text(eta, now)} là hết." if eta > now else ", đủ dùng." if eta == 0 else "."
-        parts.append(text)
-    return " ".join(parts) or "Tui chưa có số hạn mức đó."
-
-
-def when(reset, now):
-    return "lúc " + mavis.eta_text(reset, now) if reset - now < 86400 else mavis.eta_text(reset, now)
-
-
-def about_all(items, waiting_only):
-    waiting = [s for s in items if s["state"] == mavis.WAITING]
-    active = [s for s in items if s["state"] != mavis.IDLE]
-    if waiting_only:
-        return "Không có phiên nào đang cần cậu." if not waiting else \
-            f'{len(waiting)} phiên cần cậu: {", ".join(map(short, waiting))}.'
-    if not active:
-        return f"Không có phiên nào đang chạy, {len(items)} phiên đang mở."
-    text = f'{len(active)} phiên đang chạy: {", ".join(map(short, active))}.'
-    return text + (f' {short(waiting[0])} đang cần cậu.' if waiting else "")
-
-
 def answer(heard, items, usage):
-    """(hiểu được không, câu trả lời)"""
+    """(hiểu được không, chữ hiện trên màn hình, chữ đem đọc)"""
     q = fold(heard)
     if not q:
-        return False, "Tui không nghe thấy gì. Cậu chạm rồi nói lại nhé."
+        return False, *butler.SILENCE
     if re.search(r"\b(han|hang|hanh|hen|hanh) muc\b|\busage\b|\bgioi han\b|\blam moi\b|\bdu dung\b|\bphan tram\b"
                  r"|\bkhung (5|nam)\b", q):
-        return True, about_usage(q, usage)
+        return True, *butler.usage(q, usage)
     asks = re.search(r"\b(dang|lam gi|sao roi|the nao|toi dau|den dau|xong chua|bao lau|tien do|ra sao)\b", q)
     if asks and (s := find_session(heard, items)):
-        return True, about_session(s)
+        return True, *butler.session(s)
     if re.search(r"\b(can|cho) (tui|toi|minh|cau|duyet)\b", q):
-        return True, about_all(items, True)
+        return True, *butler.sessions(items, True)
     if re.search(r"\bphien\b|\bclaude\b.*\blam\b", q) and (asks or re.search(r"\b(may|bao nhieu|nao)\b", q)):
-        return True, about_all(items, False)
-    return False, "Tui chưa làm được việc này. " + HELP
+        return True, *butler.sessions(items, False)
+    return False, *butler.refuse()
 
 
 class Worker:
@@ -172,27 +117,84 @@ class Worker:
 
 class Voice:
     def __init__(self):
-        self.worker, self.link = Worker(), None
+        self.worker, self.link, self.events = Worker(), None, set()
 
     def converse(self, board, tick, current, timeout=40):
         """Từ lúc board báo VOICE START tới lúc gửi câu trả lời. tick() giữ màn hình cập nhật; current() -> (items, usage)."""
+        self.events = set()
+        self.link = Link(board, self.events.add)
         try:
             heard = self.listen(board, tick, [s["name"] for s in current()[0]], time.time() + timeout)
             if heard is None:
                 return None  # cậu đã hủy
-            ok, text = answer(heard, *current())
+            ok, text, spoken = answer(heard, *current())
         except (RuntimeError, TimeoutError) as e:
             print("[giọng nói]", e, flush=True)
             self.worker.stop()
-            heard, ok, text = "", False, "Bộ nhận giọng bị lỗi. Cậu thử lại nhé."
+            heard, ok, (text, spoken) = "", False, butler.BROKEN
         board.write(mavis.encode("V", int(ok), mavis.clean(heard, 60), mavis.clean(text, 150)).encode("utf-8"))
+        try:
+            self.speak(board, tick, spoken)
+        except (RuntimeError, TimeoutError) as e:  # chữ đã hiện, thiếu tiếng cũng không sao
+            print("[đọc]", e, flush=True)
         return heard, text
+
+    @property
+    def again(self):
+        """Cậu chạm nói câu mới trong lúc cầu nối còn bận với câu cũ."""
+        return b"VOICE START" in self.events
+
+    def speak(self, board, tick, text):
+        """Tạo tiếng rồi gửi sang board, board phát ngay từ đoạn đầu. Trả về True nếu gửi trọn."""
+        if not speech.KEY_FILE.exists():
+            return False
+        link, done = self.link, queue.Queue()
+
+        def begin(samples):  # board từ chối khi tắt giọng đọc, giờ im lặng, hoặc cậu đã đóng câu trả lời
+            board.write(f"SAY\t{samples}\n".encode())
+            return link.wait(b"SAY ", 2) == b"SAY OK"
+
+        def make():
+            try:
+                done.put(speech.say(text))
+            except Exception as e:
+                done.put(RuntimeError(str(e)))
+
+        if not begin(0):
+            return False
+        threading.Thread(target=make, daemon=True).start()
+        end = time.time() + 12
+        while done.empty():
+            if time.time() > end:
+                raise TimeoutError("tạo tiếng quá lâu")
+            tick()
+            link.lines()
+            if self.events & {b"HUSH", b"VOICE START"}:
+                return False
+            time.sleep(0.02)
+        pcm = done.get()
+        if isinstance(pcm, Exception):
+            raise pcm
+        total, at, bad = len(pcm) // 2, 0, 0
+        if not begin(total):
+            return False
+        while at < total:
+            part = pcm[at * 2:(at + PART) * 2]
+            board.write(b"W\t%d\t%d\t%08x\n" % (at, len(part) // 2, zlib.crc32(part)) + part)
+            reply = link.wait(b"W ", 2).split()[1]
+            if reply == b"STOP":
+                return False
+            bad = bad + 1 if int(reply) == at else 0
+            if bad > 3:
+                raise RuntimeError("tiếng bị hỏng khi truyền qua USB")
+            at = int(reply)
+            tick()
+        return True
 
     def listen(self, board, tick, names, deadline):
         if not PYTHON.exists() or not MODEL.exists():
             raise RuntimeError("chưa cài bộ nhận giọng trong .voice")
-        events = set()
-        link = self.link = Link(board, events.add)
+        events, link = self.events, self.link
         self.worker.start()
         got, sent, busy, began = 0, False, False, time.time()
 

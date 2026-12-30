@@ -20,6 +20,7 @@ static void applySettings() {
   prefs.putBool("led", ui::settings.led);
   prefs.putUChar("vol", ui::settings.volume);
   prefs.putBool("night", ui::settings.night);
+  prefs.putBool("speak", ui::settings.speak);
 }
 
 static void fatal(const char* msg) {
@@ -89,8 +90,8 @@ static void updateLed(float t) {
 
 // Mỗi thông báo mới kêu một lần; dòng SOUND/MUTED để kiểm tra qua USB, cầu nối bỏ qua
 static void playNotice() {
-  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK) {
-    model.notice.ms = millis();  // đợi cậu nói xong mới báo
+  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying()) {
+    model.notice.ms = millis();  // đợi cậu nói xong, hoặc Mavis đọc xong, mới báo
     return;
   }
   if (!model.notice.fresh) return;
@@ -125,6 +126,7 @@ void setup() {
   ui::settings.led = prefs.getBool("led", true);
   ui::settings.volume = min<uint8_t>(100, prefs.getUChar("vol", DEFAULT_VOLUME));
   ui::settings.night = prefs.getBool("night", true);
+  ui::settings.speak = prefs.getBool("speak", true);
   lcd.setRotation(ui::settings.rotation);
   lcd.fillScreen(0);
   lcd.setBrightness(ui::settings.bright);

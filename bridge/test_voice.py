@@ -1,6 +1,7 @@
 """python -m unittest discover -s bridge"""
 import json
 import queue
+import textwrap
 import time
 import unittest
 import zlib
@@ -11,7 +12,7 @@ import voice
 
 
 def job(name, state=mavis.BUSY, **k):
-    return dict(dict(id="x", name=name, state=state, activity="Chạy test", step=4, total=6, elapsed=720, agents=[]), **k)
+    return dict(dict(id="x", name=name, state=state, activity="Chạy lệnh: Chạy test", step=4, total=6, elapsed=720, agents=[]), **k)
 
 
 ITEMS = [job("Nexus", agents=[1, 2]), job("EXE201", mavis.WAITING, activity="Chờ cậu cho phép: Đẩy code"),
@@ -29,26 +30,51 @@ class Answers(unittest.TestCase):
 
     def test_usage(self):
         for q in ("Còn bao nhiêu hạn mức", "Còn bao nhiêu hành mức", "Hẹn mức còn nhiêu?"):
-            ok, a = self.ask(q)
-            self.assertTrue(ok and "Khung 5 giờ còn 38%" in a and "Tuần còn 65%" in a, a)
-        ok, a = self.ask("Hạn mức tuần này khi nào làm mới?")
-        self.assertTrue("Tuần" in a and "Khung" not in a and "làm mới" in a, a)
-        self.assertNotIn("Tuần", self.ask("Khung 5 giờ còn bao nhiêu phần trăm")[1])
+            ok, a, said = self.ask(q)
+            self.assertTrue(ok and a == said and "38 percent left in the five-hour" in a and "week has 65" in a, a)
+        a = self.ask("Hạn mức tuần này khi nào làm mới?")[1]
+        self.assertTrue("weekly" in a and "five-hour" not in a and "resets" in a, a)
+        self.assertNotIn("week", self.ask("Khung 5 giờ còn bao nhiêu phần trăm")[1])
+        self.assertIn("is spent", self.ask("Khung 5 giờ còn bao nhiêu phần trăm", u=usage(100))[1])
         none = type("U", (), {"value": None, "fetched": 0})
-        self.assertIn("chưa lấy được", self.ask("còn bao nhiêu hạn mức", u=none)[1])
+        self.assertIn("no usage figures", self.ask("còn bao nhiêu hạn mức", u=none)[1])
 
     def test_session_even_when_misheard(self):
         for q in ("Nexus đang làm gì", "Nê Sớt đang làm gì?", "Nesos sao rồi", "nê xớt tới đâu rồi"):
-            ok, a = self.ask(q)
-            self.assertTrue(ok and a.startswith("Nexus: Chạy test. Bước 4/6. Đã làm 12 phút. Có 2 trợ lý phụ."), (q, a))
-        self.assertTrue(self.ask("EXE201 đang làm gì")[1].startswith("EXE201 đang cần cậu"))
-        self.assertIn("đang rảnh", self.ask("Mavis sao rồi")[1])
-        self.assertTrue(self.ask("trang đăng nhập đang tới đâu")[1].startswith("Thêm trang"))
+            self.assertEqual(self.ask(q)[1], "Nexus is running its tests, sir. Step 4 of 6, 12 minutes in. Two subagents assisting.", q)
+        self.assertIn("EXE201 is awaiting your approval", self.ask("EXE201 đang làm gì")[1])
+        self.assertIn("Mavis", self.ask("Mavis sao rồi")[1])
+
+    def test_vietnamese_names_and_details_are_not_sent_out(self):
+        _, shown, said = self.ask("trang đăng nhập đang tới đâu")
+        self.assertTrue(shown.startswith("Thêm trang") and said.startswith("That session is"), (shown, said))
+        secret = [job("Sửa lỗi", activity="Chạy lệnh: deploy bi-mat"), job("Nexus", activity="Sửa bi-mat.py")]
+        for q in ("Có bao nhiêu phiên đang chạy", "Nexus đang làm gì", "sửa lỗi đang tới đâu"):
+            _, shown, said = self.ask(q, secret)
+            self.assertTrue(said.isascii() and "bi-mat" not in shown + said, (shown, said))
 
     def test_lists(self):
-        self.assertTrue(self.ask("Có bao nhiêu phiên đang chạy?")[1].startswith("3 phiên đang chạy: Nexus, EXE201"))
-        self.assertEqual(self.ask("Phiên nào đang cần tôi")[1], "1 phiên cần cậu: EXE201.")
-        self.assertIn("Không có phiên nào đang chạy", self.ask("có phiên nào đang chạy không", [ITEMS[2]])[1])
+        self.assertEqual(self.ask("Có bao nhiêu phiên đang chạy?")[1],
+                         "Three sessions are running, sir. EXE201 requires your attention.")
+        self.assertEqual(self.ask("Phiên nào đang cần tôi")[1],
+                         "One session requires your attention, sir: EXE201, awaiting your approval.")
+        self.assertEqual(self.ask("Có bao nhiêu phiên đang chạy", [ITEMS[0], ITEMS[3]])[2],
+                         "Two sessions are running, sir: Nexus and one other.")
+        self.assertRegex(self.ask("có phiên nào đang chạy không", [ITEMS[2]])[1], "quiet|calm")
+
+    def test_fits_the_screen(self):
+        long = "Một cái tên phiên dài hơn hai mươi bốn chữ"
+        cases = [[job(long, st, agents=[1, 2], activity=a, elapsed=90000)] * n for n in (1, 2, 5)
+                 for st in (mavis.BUSY, mavis.WAITING, mavis.IDLE) for a in ("Chờ cậu duyệt kế hoạch", "Chạy nền: x", "?")]
+        for _ in range(8):
+            for q in ("còn bao nhiêu hạn mức", "hạn mức làm mới lúc nào", "hạn mức tuần này", "khung 5 giờ còn mấy phần trăm"):
+                for five in (0, 10, 38, 95, 100):
+                    a = self.ask(q, u=usage(five, 95))[1]
+                    self.assertLessEqual(len(textwrap.wrap(a, 28)), 4, a)
+            for items in cases:
+                for q in (long + " đang làm gì", "phiên nào cần tui", "có bao nhiêu phiên đang chạy", "mở nhạc đi", ""):
+                    a = self.ask(q, items)[1]
+                    self.assertLessEqual(len(textwrap.wrap(a, 28)), 4, a)
 
     def test_refuses_the_rest(self):
         for q in ("Chạy test cho dự án Nexus", "Hôm nay nhóm mình có việc gì trên Jira?", "Tóm tắt giúp tôi các commit hôm nay",
@@ -59,9 +85,10 @@ class Answers(unittest.TestCase):
 class FakeBoard:
     """Board giả: có sẵn đoạn thu, trả lời PEEK giống firmware."""
 
-    def __init__(self, samples, corrupt=0, cancel_after=None):
+    def __init__(self, samples, corrupt=0, cancel_after=None, muted=False, damage=0, hush_at=None):
         self.pcm, self.out, self.written, self.corrupt = b"\1\0" * samples, b"", b"", corrupt
         self.peeks, self.cancel_after = 0, cancel_after
+        self.muted, self.damage, self.hush_at, self.heard = muted, damage, hush_at, b""
 
     in_waiting = property(lambda s: len(s.out))
 
@@ -74,6 +101,17 @@ class FakeBoard:
 
     def write(self, data):
         self.written += data
+        if data.startswith(b"SAY"):
+            self.out += b"SAY NO\n" if self.muted else b"SAY OK\n"
+        if data.startswith(b"W\t"):
+            head, part = data.split(b"\n", 1)
+            at, n, crc = head.split(b"\t")[1:]
+            if self.damage:
+                self.damage -= 1
+            elif int(at) * 2 == len(self.heard) and len(part) == int(n) * 2 and zlib.crc32(part) == int(crc, 16):
+                self.heard += part
+            stop = self.hush_at is not None and len(self.heard) >= self.hush_at
+            self.out += b"HUSH\nVOICE START\nW STOP\n" if stop else b"W %d\n" % (len(self.heard) // 2)
         if data.startswith(b"PEEK"):
             self.peeks += 1
             at = int(data.split()[1])
@@ -101,29 +139,46 @@ class FakeWorker:
 
 
 class Conversation(unittest.TestCase):
-    def talk(self, board, *replies):
+    def talk(self, board, *replies, say=RuntimeError("mất mạng")):
         v = voice.Voice()
         v.worker = FakeWorker(*replies)
         with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), \
-             mock.patch.object(voice, "MODEL", mock.Mock(exists=lambda: True)):
+             mock.patch.object(voice, "MODEL", mock.Mock(exists=lambda: True)), \
+             mock.patch.object(voice.speech, "KEY_FILE", mock.Mock(exists=lambda: True)), \
+             mock.patch.object(voice.speech, "say", side_effect=[say]) as self.made:
             r = v.converse(board, lambda: None, lambda: (ITEMS, usage()), timeout=3)
-        return v, r, board.written.decode()
+        return v, r, board.written.decode(errors="replace")
 
     def test_stops_after_pause_and_answers(self):
         v, r, sent = self.talk(FakeBoard(20000, corrupt=1), dict(speech=True, tail=.2), dict(speech=True, tail=1.0),
                                dict(text="Nexus đang làm gì"))
         self.assertIn("STOP\n", sent)
-        self.assertIn("V\t1\tNexus đang làm gì\tNexus: Chạy test.", sent)
+        self.assertIn("V\t1\tNexus đang làm gì\tNexus is running its tests, sir.", sent)
         self.assertEqual(sum(n for _, n in v.worker.cmds), 40000)  # đủ âm thanh, không lặp, không thiếu
         self.assertIn("Nexus", v.worker.cmds[-1][0]["words"])
 
     def test_silence_cancel_and_failure(self):
         _, r, sent = self.talk(FakeBoard(90000), *[dict(speech=False, tail=0)] * 9)
-        self.assertIn("V\t0\t\tTui không nghe thấy gì", sent)
+        self.assertIn("V\t0\t\tI heard nothing", sent)
         _, r, sent = self.talk(FakeBoard(9000, cancel_after=1))
         self.assertTrue(r is None and "V\t" not in sent)
         v, r, sent = self.talk(FakeBoard(9000), dict(error="hết bộ nhớ"))
-        self.assertTrue(v.worker.stopped and "V\t0\t\tBộ nhận giọng bị lỗi" in sent)
+        self.assertTrue(v.worker.stopped and "V\t0\t\tMy hearing has failed" in sent)
+
+    def test_reads_answer_aloud(self):
+        pcm = bytes(range(256)) * 200  # 51200 byte = 4 đoạn, đoạn cuối lẻ
+        ask = dict(speech=True, tail=1.0), dict(text="Nexus đang làm gì")
+        board = FakeBoard(9000, damage=2)
+        v, _, _ = self.talk(board, *ask, say=pcm)
+        self.assertEqual(board.heard, pcm)  # hỏng 2 lần vẫn đủ, đúng thứ tự
+        self.assertFalse(v.again)
+        board = FakeBoard(9000, muted=True)
+        self.talk(board, *ask, say=pcm)
+        self.assertEqual((board.heard, self.made.call_count), (b"", 0))  # tắt đọc thì không tốn credit
+        board = FakeBoard(9000, hush_at=16000)
+        v, _, _ = self.talk(board, *ask, say=pcm)
+        self.assertTrue(len(board.heard) == 16000 and v.again)  # chạm giữa chừng rồi hỏi câu mới
+        self.assertIn("V\t1", self.talk(FakeBoard(9000), *ask)[2])  # mất mạng: vẫn có chữ
 
 
 if __name__ == "__main__":

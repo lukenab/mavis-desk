@@ -30,6 +30,14 @@ volatile bool recBusy = false, recStop = false;
 volatile float level = 0;
 TaskHandle_t recTask = nullptr;
 
+constexpr Sound SND_SAY = SND_COUNT;
+constexpr float SAY_PEAK = 0.8f;
+constexpr uint32_t SAY_STALL_MS = 3000;  // máy tính ngừng gửi giữa chừng
+int16_t* sayBuf = nullptr;               // PSRAM
+volatile size_t sayTotal = 0, sayLen = 0;
+volatile bool sayBusy = false, sayQuit = false;
+volatile float sayLvl = 0;
+
 bool wr(uint8_t reg, uint8_t val) { return lgfx::i2c::writeRegister8(I2C_PORT, ADDR, reg, val).has_value(); }
 int rd(uint8_t reg) {
   auto r = lgfx::i2c::readRegister8(I2C_PORT, ADDR, reg);
@@ -92,6 +100,32 @@ void melody(const Note (&notes)[N], float amp) {
   for (const Note& n : notes) tone(n.hz, n.ms, amp);
 }
 
+void speak(float amp) {
+  int16_t buf[256];  // 128 mẫu stereo
+  size_t pos = 0, written;
+  uint32_t fedMs = millis();
+  while (!sayQuit && pos < sayTotal) {
+    const int n = min<size_t>(128, sayLen - pos);
+    if (!n) {
+      if (millis() - fedMs > SAY_STALL_MS) break;
+      sayLvl = 0;
+      tone(0, 20, 0);
+      continue;
+    }
+    float sum = 0;
+    for (int k = 0; k < n; k++) {
+      const float v = sayBuf[pos + k];
+      sum += v * v;
+      buf[k * 2] = buf[k * 2 + 1] = (int16_t)(v * amp);
+    }
+    i2s_write(PORT, buf, n * 4, &written, portMAX_DELAY);
+    pos += n;
+    fedMs = millis();
+    sayLvl = max(min(1.f, sqrtf(sum / n) / 9000), sayLvl * 0.9f);
+  }
+  sayLvl = 0;
+}
+
 void task(void*) {
   Request r;
   while (true) {
@@ -102,9 +136,11 @@ void task(void*) {
     if (r.sound == SND_WAITING) melody(WAITING, amp);
     else if (r.sound == SND_DONE) melody(DONE, amp);
     else if (r.sound == SND_LIMIT) melody(LIMIT, amp);
+    else if (r.sound == SND_SAY) speak(SAY_PEAK * v * v);
     else melody(CLICK, amp);
     tone(0, 90, 0);  // đẩy hết bộ đệm DMA (64 ms) rồi mới tắt
     digitalWrite(PIN_AUDIO_EN, HIGH);
+    if (r.sound == SND_SAY) sayBusy = false;
   }
 }
 void recorder(void*) {
@@ -139,6 +175,7 @@ bool init() {
   if (queue && xTaskCreatePinnedToCore(task, "audio", 4096, nullptr, 5, nullptr, 0) != pdPASS) queue = nullptr;
   clipBuf = (int16_t*)ps_malloc(MIC_RATE * MIC_MAX_SECONDS * sizeof(int16_t));
   if (clipBuf) xTaskCreatePinnedToCore(recorder, "mic", 4096, nullptr, 6, &recTask, 0);
+  sayBuf = (int16_t*)ps_malloc(SAY_MAX * sizeof(int16_t));
   return queue;
 }
 
@@ -160,6 +197,23 @@ void stopRecord() { recStop = true; }
 float micLevel() { return level; }
 
 bool ready() { return queue; }
+
+bool sayBegin(size_t samples, uint8_t volume) {
+  if (!queue || !sayBuf || sayBusy || !volume || !samples || samples > SAY_MAX) return false;
+  sayTotal = samples;
+  sayLen = 0;
+  sayQuit = false;
+  sayBusy = true;
+  const Request r = {SND_SAY, volume};
+  if (xQueueSend(queue, &r, 0) != pdTRUE) sayBusy = false;
+  return sayBusy;
+}
+int16_t* sayBuffer() { return sayBuf; }
+size_t sayReceived() { return sayLen; }
+void sayCommit(size_t samples) { sayLen = min<size_t>(samples, (size_t)sayTotal); }
+void sayStop() { sayQuit = true; }
+bool saying() { return sayBusy && !sayQuit; }
+float sayLevel() { return sayLvl; }
 
 void play(Sound s, uint8_t volume) {
   if (!queue || !volume || s >= SND_COUNT) return;

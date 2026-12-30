@@ -622,9 +622,9 @@ def main():
                     usage.refresh()
                 talk = b"VOICE START" in lines
                 time.sleep(0.03)
-            if talk:
+            while talk:
                 voice.converse(board, tick, lambda: (items, usage))
-                rx = voice.link.buf if voice.link else b""
+                rx, talk = voice.link.buf, voice.again
         except OSError as e:  # SerialException là OSError: rút cáp, board khởi động lại
             print("[usb] mất kết nối:", e, flush=True)
             board.close()
