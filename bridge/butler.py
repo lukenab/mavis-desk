@@ -1,7 +1,6 @@
 """Câu trả lời kiểu quản gia, tiếng Anh. Mỗi câu là (chữ hiện trên màn hình, chữ đem đọc):
 tên phiên có dấu tiếng Việt vẫn hiện đủ, nhưng không đọc và không gửi ra ngoài. Màn hình chứa 4 dòng, 28 chữ mỗi dòng."""
 import re
-import textwrap
 import time
 from datetime import datetime
 from random import choice
@@ -38,10 +37,6 @@ def same(text):
 
 def count(n):
     return NUMBERS[n] if n < len(NUMBERS) else str(n)
-
-
-def many(n, thing):
-    return f"{count(n)} {thing}{'' if n == 1 else 's'}".capitalize()
 
 
 def who(s):
@@ -83,46 +78,37 @@ def moment(at, now):
 
 def session(s):
     if s["state"] == mavis.IDLE:
-        return about_one(choice(("{who} is at rest, sir. Its work is done.", "{who} has finished, sir, and awaits instructions.")), s)
-    text = "{who} is " + doing(s) + ", sir."
+        return about_one(choice(("{who} is done, sir.", "{who} has finished, sir.")), s)
     took = minutes(s["elapsed"])
-    text += f' Step {s["step"]} of {s["total"]}, {took} in.' if s["total"] else f" {took[0].upper()}{took[1:]} in."
-    if s["agents"]:
-        n = len(s["agents"])
-        full = text + f' {many(n, "subagent")} assisting.'
-        if len(textwrap.wrap(about_one(full, s)[0], 28)) <= 4:  # tên dài thì bỏ bớt câu cuối cho vừa màn hình
-            text = full
-    return about_one(text, s)
+    more = f'Step {s["step"]} of {s["total"]}.' if s["total"] else f"{took[0].upper()}{took[1:]} in."
+    return about_one(f"{{who}} is {doing(s)}, sir. {more}", s)
 
 
 def sessions(items, waiting_only):
     waiting = [s for s in items if s["state"] == mavis.WAITING]
     active = [s for s in items if s["state"] != mavis.IDLE]
     if waiting_only and not waiting:
-        return same(choice(("Nothing requires you at present, sir.", "No one is waiting on you, sir. Do enjoy the peace.")))
+        return same(choice(("Nothing needs you, sir.", "All clear, sir.")))
     if not active:
-        return same(choice(("All quiet, sir. Nothing is running at present.", "Nothing is running, sir. A rare moment of calm.")))
+        return same(choice(("All quiet, sir.", "Nothing running, sir.")))
     if waiting_only and len(waiting) == 1:
-        return about_one(f"One session requires your attention, sir: {{who}}, {doing(waiting[0])}.", waiting[0], "one I shall leave on screen")
-    if not waiting_only and waiting:
-        head = f'{many(len(active), "session")} {"is" if len(active) == 1 else "are"} running, sir.'
-        return about_one(head + " {who} requires your attention.", waiting[0], "one of them")
+        return about_one(f"{{who}} is {doing(waiting[0])}, sir.", waiting[0], "one session")
     group = waiting if waiting_only else active
-    verb = "require your attention" if waiting_only else "is running" if len(group) == 1 else "are running"
-    head = f'{many(len(group), "session")} {verb}, sir'
+    head = count(len(group)).capitalize() + (" need you, sir" if waiting_only else " running, sir")
+    if not waiting_only and waiting:
+        return about_one(head + ". {who} needs you.", waiting[0], "One of them")
 
     def listing(names):
         rest = len(group) - len(names)
         parts = names + ([f'{count(rest)} other{"" if rest == 1 else "s"}'] if rest else [])
-        text = f"{head}: {', '.join(parts[:-1])}{' and ' if parts[1:] else ''}{parts[-1]}." if names else head + "."
-        return text if len(textwrap.wrap(text, 28)) <= 4 else listing(names[:-1])
+        return f"{head}: {', '.join(parts[:-1])}{' and ' if parts[1:] else ''}{parts[-1]}." if names else head + "."
 
     return listing([who(s)[0] for s in group[:2]]), listing([n for s in group[:2] if (n := who(s)[1])])
 
 
 def usage(q, u):
     if not u.value:
-        return same("I have no usage figures yet, sir. Do try again shortly.")
+        return same("No figures yet, sir.")
     now, seen = time.time(), {}
     week, five = bool(re.search(r"\b(tuan|week|weekly)\b", q)), bool(
         re.search(r"\b(5|nam|five) ?(gio|h|hours?)\b", q))
@@ -136,32 +122,30 @@ def usage(q, u):
         fate = f"gone by {moment(eta, now)}" if left and eta > now else ""
         seen[key] = left, moment(reset, now) if reset > now else "", fate
     if not seen:
-        return same("I have no figure for that one, sir.")
+        return same("No figure for that one, sir.")
     if len(seen) == 2:
         (a, a_reset, _), (b, b_reset, _) = seen["five"], seen["week"]
         if reset_only and a_reset and b_reset:
-            return same(f"The five-hour window resets at {a_reset}, sir, and the week on {b_reset}.".replace(
-                f"on {b_reset}", f"{'on' if ' ' in b_reset else 'at'} {b_reset}"))
+            return same(f"At {a_reset}, sir, and {b_reset} for the week.")
+        if not a and a_reset:
+            return same(f"Spent until {a_reset}, sir, and {b} for the week.")
         return same(f"{'Only ' if a <= 15 else ''}{a} percent left, sir, and {b} for the week.")  # giờ hết đã có trên thẻ
-    (key, (left, reset, fate)), = seen.items()
-    name = "five-hour window" if key == "five" else "weekly allowance"
-    when = f"{'on' if ' ' in reset else 'at'} {reset}"
+    (left, reset, fate), = seen.values()
     if not left:
-        return same(f"The {name} is spent, sir." + (f" It resets {when}." if reset else ""))
+        return same(f"Spent until {reset}, sir." if reset else "Spent, sir.")
     if reset_only and reset:
-        return same(f"The {name} resets {when}, sir. {left} percent remains.")
+        return same(f"{'On' if ' ' in reset else 'At'} {reset}, sir.")
     end = fate and ", " + fate
     if left <= 15:
-        return same(f"Do pace yourself, sir. Only {left} percent left{end}.")
+        return same(f"Only {left} percent left, sir{end}.")
     if left >= 60:
         return same(choice((f"Plenty in reserve, sir. {left} percent{end}.", f"{left} percent left, sir{end}.")))
     return same(f"{left} percent left, sir{end}.")
 
 
-SILENCE = same("I heard nothing, sir. Tap me and try once more.")
-BROKEN = same("My hearing has failed me, sir. Do try again.")
+SILENCE = same("I heard nothing, sir.")
+BROKEN = same("My hearing failed, sir. Do try again.")
 
 
 def refuse():
-    return same(choice(("I'm afraid that is beyond me for now, sir. Try your limits, or what a session is doing.",
-                        "Not within my powers yet, sir. Ask me about your limits or your sessions.")))
+    return same(choice(("Beyond me for now, sir.", "Not within my powers yet, sir.")))

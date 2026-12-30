@@ -33,15 +33,15 @@ class Answers(unittest.TestCase):
             ok, a, said = self.ask(q)
             self.assertTrue(ok and a == said == "38 percent left, sir, and 65 for the week.", a)
         a = self.ask("Hạn mức tuần này khi nào làm mới?")[1]
-        self.assertTrue("weekly" in a and "five-hour" not in a and "resets" in a, a)
+        self.assertRegex(a, r"^(On \w+|At) [^ ]+, sir\.$")
         self.assertRegex(self.ask("Khung 5 giờ còn bao nhiêu phần trăm")[1], r"^38 percent left, sir, gone by [^.]+\.$")
-        self.assertIn("is spent", self.ask("Khung 5 giờ còn bao nhiêu phần trăm", u=usage(100))[1])
+        self.assertIn("Spent until", self.ask("Khung 5 giờ còn bao nhiêu phần trăm", u=usage(100))[1])
         none = type("U", (), {"value": None, "fetched": 0})
-        self.assertIn("no usage figures", self.ask("còn bao nhiêu hạn mức", u=none)[1])
+        self.assertIn("No figures", self.ask("còn bao nhiêu hạn mức", u=none)[1])
 
     def test_session_even_when_misheard(self):
         for q in ("Nexus đang làm gì", "Nê Sớt đang làm gì?", "Nesos sao rồi", "nê xớt tới đâu rồi"):
-            self.assertEqual(self.ask(q)[1], "Nexus is running its tests, sir. Step 4 of 6, 12 minutes in. Two subagents assisting.", q)
+            self.assertEqual(self.ask(q)[1], "Nexus is running its tests, sir. Step 4 of 6.", q)
         self.assertIn("EXE201 is awaiting your approval", self.ask("EXE201 đang làm gì")[1])
         self.assertIn("Mavis", self.ask("Mavis sao rồi")[1])
 
@@ -49,16 +49,16 @@ class Answers(unittest.TestCase):
         for q, want in (("How much of my limit is left?", "38 percent left, sir, and 65 for the week."),
                         ("Hey Mavis, what's my usage?", "65 for the week"),
                         ("How much do I have left this week?", "65 percent"),
-                        ("When does the five-hour window reset?", "five-hour window resets"),
-                        ("When does my 5-hour limit reset?", "five-hour window resets"),
+                        ("When does the five-hour window reset?", "At "),
+                        ("When does my 5-hour limit reset?", "At "),
                         ("What is Nexus doing?", "Nexus is running its tests"),
                         ("How's Nexus going?", "Nexus is running its tests"),
                         ("Is EXE 201 done yet?", "EXE201 is awaiting your approval"),
-                        ("How many sessions are running?", "Three sessions are running"),
-                        ("Mavis, what's running?", "Three sessions are running"),
-                        ("What's going on?", "Three sessions are running"),
-                        ("Does anything need me?", "requires your attention, sir: EXE201"),
-                        ("Which session is waiting for me?", "requires your attention, sir: EXE201")):
+                        ("How many sessions are running?", "Three running"),
+                        ("Mavis, what's running?", "Three running"),
+                        ("What's going on?", "Three running"),
+                        ("Does anything need me?", "EXE201 is awaiting"),
+                        ("Which session is waiting for me?", "EXE201 is awaiting")):
             ok, a, _ = self.ask(q)
             self.assertTrue(ok and want in a, (q, a))
         for q in ("Run the tests for Nexus", "What's the weather like today?", "Tell me a joke", "Start a new session",
@@ -75,12 +75,12 @@ class Answers(unittest.TestCase):
 
     def test_lists(self):
         self.assertEqual(self.ask("Có bao nhiêu phiên đang chạy?")[1],
-                         "Three sessions are running, sir. EXE201 requires your attention.")
+                         "Three running, sir. EXE201 needs you.")
         self.assertEqual(self.ask("Phiên nào đang cần tôi")[1],
-                         "One session requires your attention, sir: EXE201, awaiting your approval.")
+                         "EXE201 is awaiting your approval, sir.")
         self.assertEqual(self.ask("Có bao nhiêu phiên đang chạy", [ITEMS[0], ITEMS[3]])[2],
-                         "Two sessions are running, sir: Nexus and one other.")
-        self.assertRegex(self.ask("có phiên nào đang chạy không", [ITEMS[2]])[1], "quiet|calm")
+                         "Two running, sir: Nexus and one other.")
+        self.assertRegex(self.ask("có phiên nào đang chạy không", [ITEMS[2]])[1], "quiet|Nothing")
 
     def test_fits_the_screen(self):
         long = "Một cái tên phiên dài hơn hai mươi bốn chữ"
@@ -183,7 +183,7 @@ class Conversation(unittest.TestCase):
         _, r, sent = self.talk(FakeBoard(9000, cancel_after=1))
         self.assertTrue(r is None and "V\t" not in sent)
         v, r, sent = self.talk(FakeBoard(9000), dict(error="hết bộ nhớ"))
-        self.assertTrue(v.worker.stopped and "V\t0\t\tMy hearing has failed" in sent)
+        self.assertTrue(v.worker.stopped and "V\t0\t\tMy hearing failed" in sent)
 
     def test_reads_answer_aloud(self):
         pcm = bytes(range(256)) * 200  # 51200 byte = 4 đoạn, đoạn cuối lẻ

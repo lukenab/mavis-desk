@@ -88,6 +88,6 @@ def voice(st,q='',t=''):
     else:
         s.rr(100,32,218,90,8,CARD); s.d.polygon([(100,68),(100,82),(93,75)],fill=CARD); s.put(f12,108,37,DIM,f'“{q}”',200); s.d.line((108,54,308,54),fill=LINE); s.wrap(f12,108,58,200,4,15,TEXT,t)
     s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
-L=[a,multi(),b,e,d,c,voice(0),voice(1,'Còn bao nhiêu hạn mức','38 percent left, sir, and 65 for the week.'),voice(1,'Nexus đang làm gì','Nexus is running its tests, sir. Step 4 of 6, 12 minutes in. Two subagents assisting.')]; o=Image.new('RGB',(2*3*328+8,2*3*248+8),'#6b7280')
+L=[a,multi(),b,e,d,c,voice(0),voice(1,'Còn bao nhiêu hạn mức','38 percent left, sir, and 65 for the week.'),voice(1,'Nexus đang làm gì','Nexus is running its tests, sir. Step 4 of 6.')]; o=Image.new('RGB',(2*3*328+8,2*3*248+8),'#6b7280')
 for i,s in enumerate(L): o.paste(s.i.resize((640,480),0),(8+(i%3)*656,8+(i//3)*496))
 o.save(sys.argv[1])
