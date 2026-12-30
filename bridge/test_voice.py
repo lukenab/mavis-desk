@@ -110,7 +110,7 @@ class FakeBoard:
         self.pcm, self.out, self.written, self.corrupt = b"\1\0" * samples, b"", b"", corrupt
         self.peeks, self.cancel_after = 0, cancel_after
         self.muted, self.damage, self.hush_at, self.heard = muted, damage, hush_at, b""
-        self.said = []
+        self.said, self.lose = [], 0
 
     in_waiting = property(lambda s: len(s.out))
 
@@ -124,6 +124,9 @@ class FakeBoard:
     def write(self, data):
         self.written += data
         if data.startswith(b"HEAR"):
+            if self.lose:
+                self.lose -= 1
+                return
             at = int(data.split()[1])
             part, self.said = (self.said[0], self.said[1:]) if self.said else (b"", [])
             self.out += b"DEAF\n" if part is None else b"CLIP %d %d %08x\n" % (at, len(part) // 2, zlib.crc32(part)) + part + b"\n"
@@ -219,14 +222,15 @@ class Calling(unittest.TestCase):
                             ("Mình đi ăn", None), ("Máy tính chậm quá", None), ("Mắc quá", None), ("Mavis", ""), ("", None)):
             self.assertEqual(wake.called(heard, voice.fold, voice.sound), rest, heard)
 
-    def hear(self, said, *replies, polls=12):
-        v, board = voice.Voice(), FakeBoard(0, muted=True)
+    def hear(self, said, *replies, polls=12, **board):
+        v, board = voice.Voice(), FakeBoard(0, **(board or dict(muted=True)))
         v.worker = v.ear.worker = FakeWorker(*replies)
         board.said = said
         v.attach(board)
         with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), \
              mock.patch.object(voice, "MODEL", mock.Mock(exists=lambda: True)), \
              mock.patch.object(voice.speech, "KEY_FILE", mock.Mock(exists=lambda: True)), \
+             mock.patch.object(voice.speech, "say", return_value=bytes(9600)), \
              mock.patch.object(wake, "POLL", 0):
             for _ in range(polls):
                 v.overhear(board, lambda: None, lambda: (ITEMS, usage()))
@@ -244,7 +248,22 @@ class Calling(unittest.TestCase):
 
     def test_name_alone_opens_mic(self):
         v, sent = self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text="Mavis!"))
-        self.assertTrue("CALL\t0\n" in sent and "V\t" not in sent and v.again)
+        self.assertRegex(sent, r"(?s)CALL\t1\n.*V\t1\tMavis\t[^\n]*sir[^\n]*\?\n.*CALL\t0\n")  # hỏi trước, mở mic sau
+        self.assertTrue(v.again)
+        began = time.time()
+        _, sent = self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text="Mavis!"), muted=False)
+        self.assertGreater(sent.index("CALL\t0"), sent.index("W\t0"))
+        self.assertGreater(time.time() - began, 0.2)  # chờ đọc xong 0,3 giây, trừ 0,1
+        _, sent = self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text="Mavis!"), hush_at=0)
+        self.assertNotIn("CALL\t0", sent)  # chạm để đóng thì không mở mic
+
+    def test_lost_reply_is_asked_again(self):
+        board = FakeBoard(0)
+        board.said, board.lose = [bytes(8000)], 1
+        with mock.patch.object(voice.Link, "wait", autospec=True, side_effect=lambda s, p, t, w=voice.Link.wait: w(s, p, .05)):
+            self.assertEqual(voice.Link(board).hear(0), (0, bytes(8000)))
+            board.lose = 3
+            self.assertRaises(TimeoutError, voice.Link(board).hear, 0)
 
     def test_other_talk_is_ignored(self):
         v, sent = self.hear([bytes(8000)] * 2, dict(speech=True, tail=.9), dict(text="Mai họp nhóm nhé"))

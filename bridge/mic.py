@@ -35,11 +35,23 @@ class Link:
             self.fill()
         raise TimeoutError(f"board không trả lời {prefix!r}")
 
+    def request(self, data, prefix, tries=3):
+        """Gửi rồi chờ trả lời. USB trên board đôi khi làm rơi một tin, nên không thấy thì hỏi lại;
+        chỉ dùng cho lệnh gửi hai lần cũng không sao."""
+        for left in reversed(range(tries)):
+            self.board.write(data)
+            try:
+                return self.wait(prefix, 1)
+            except TimeoutError:
+                print("[usb] board bỏ lỡ một tin:", data[:12], flush=True)
+                if not left:
+                    raise
+                self.lines()
+
     def peek(self, start):
         """PCM từ mẫu thứ start tới hiện tại (board trả tối đa 1 giây mỗi lần)."""
         for _ in range(3):
-            self.board.write(f"PEEK\t{start}\n".encode())
-            _, at, samples, crc = self.wait(b"CLIP", 2).split()
+            _, at, samples, crc = self.request(f"PEEK\t{start}\n".encode(), b"CLIP").split()
             want, end = int(samples) * 2, time.time() + 1.5
             while len(self.buf) < want and time.time() < end:
                 self.fill()
@@ -54,8 +66,7 @@ class Link:
 
     def hear(self, start):
         """(mẫu đầu, PCM) từ mic luôn mở; None nếu board không nghe. Hỏng khi truyền thì coi như không có đoạn đó."""
-        self.board.write(f"HEAR\t{start}\n".encode())
-        head = self.wait((b"CLIP", b"DEAF"), 2).split()
+        head = self.request(f"HEAR\t{start}\n".encode(), (b"CLIP", b"DEAF")).split()
         if head[0] == b"DEAF":
             return None
         at, want, end = int(head[1]), int(head[2]) * 2, time.time() + 1.5

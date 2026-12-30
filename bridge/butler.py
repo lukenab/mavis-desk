@@ -143,6 +143,13 @@ def usage(q, u):
     return same(f"{left} percent left, sir{end}.")
 
 
+def greet(hour):
+    """Khi cậu chỉ gọi tên. Ít câu, để tiếng đã tạo được dùng lại, đáp ngay."""
+    part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
+    return choice(("How may I help, sir?", "What do you need, sir?", "At your service, sir. What will it be?",
+                   f"Good {part}, sir. How may I help?"))
+
+
 SILENCE = same("I heard nothing, sir.")
 BROKEN = same("My hearing failed, sir. Do try again.")
 

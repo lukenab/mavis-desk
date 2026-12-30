@@ -125,7 +125,7 @@ class Worker:
 class Voice:
     def __init__(self):
         self.worker, self.link, self.events = Worker(), None, set()
-        self.ear = wake.Ear(self.worker)
+        self.ear, self.quiet_at = wake.Ear(self.worker), 0
 
     def attach(self, board):
         """Dùng một Link cho cả lần cắm cáp, để không rơi dòng nào giữa hai lần đọc."""
@@ -143,10 +143,11 @@ class Voice:
         if rest is None:
             return
         try:
-            board.write(b"CALL\t%d\n" % bool(rest))
-            if self.link.wait(b"CALL ", 2) != b"CALL OK" or not rest:
-                return  # chỉ gọi tên: board mở mic và báo VOICE START
+            if not self.call(board, 1):
+                return
             self.events &= {b"REFRESH"}
+            if not rest:
+                return self.greet(board, tick)
             try:
                 self.worker.send(op="text", words=self.hints(current))  # nghe lại, lần này có gợi ý tên phiên
                 again = self.wait_reply(tick, time.time() + 20)
@@ -160,6 +161,23 @@ class Voice:
             print("[gọi tên]", e, flush=True)
         finally:
             self.ear.rest()
+
+    def call(self, board, ready):
+        """Báo board có người gọi. 1: chờ câu trả lời; 0: mở mic nghe câu hỏi, board báo lại VOICE START."""
+        board.write(b"CALL\t%d\n" % ready)
+        return self.link.wait(b"CALL ", 2) == b"CALL OK"
+
+    def greet(self, board, tick):
+        """Chỉ gọi tên: hỏi cậu cần gì, đọc xong thì mở mic. Tắt giọng đọc thì mở mic luôn."""
+        text = butler.greet(time.localtime().tm_hour)
+        self.quiet_at = 0
+        self.reply(board, tick, "Mavis", (True, text, text))
+        while time.time() < self.quiet_at and not self.events & {b"HUSH", b"VOICE START"}:
+            tick()
+            self.link.lines()
+            time.sleep(0.02)
+        if not self.events & {b"HUSH", b"VOICE START"}:  # cậu chạm để đóng thì thôi
+            self.call(board, 0)
 
     def reply(self, board, tick, heard, *answers):
         """Hiện chữ rồi đọc. Có nhiều cách hiểu thì lấy cách đầu tiên hiểu được."""
@@ -228,19 +246,20 @@ class Voice:
         pcm = done.get()
         if isinstance(pcm, Exception):
             raise pcm
-        total, at, bad = len(pcm) // 2, 0, 0
+        total, at, bad, self.quiet_at = len(pcm) // 2, 0, 0, 0
         if not begin(total):
             return False
         while at < total:
             part = pcm[at * 2:(at + PART) * 2]
-            board.write(b"W\t%d\t%d\t%08x\n" % (at, len(part) // 2, zlib.crc32(part)) + part)
-            reply = link.wait(b"W ", 2).split()[1]
+            head = b"W\t%d\t%d\t%08x\n" % (at, len(part) // 2, zlib.crc32(part))
+            reply = link.request(head + part, b"W ").split()[1]
             if reply == b"STOP":
                 return False
             bad = bad + 1 if int(reply) == at else 0
             if bad > 3:
                 raise RuntimeError("tiếng bị hỏng khi truyền qua USB")
             at = int(reply)
+            self.quiet_at = self.quiet_at or time.time() + total / speech.RATE - 0.1  # lúc board đọc xong
             tick()
         return True
 

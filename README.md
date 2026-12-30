@@ -95,7 +95,7 @@ An answer costs about half a credit per character, and repeated sentences are re
 | --- | --- |
 | Tap a tab, swipe sideways, or press BOOT | Change page |
 | Say "Mavis, what is Nexus doing?" | Answers at once |
-| Say "Mavis" | Opens the microphone for a question |
+| Say "Mavis" | It asks what you need, then listens |
 | Tap the mascot | Ask a question; tap again to cancel, or to stop a spoken answer |
 | Tap a session | Open its details |
 
