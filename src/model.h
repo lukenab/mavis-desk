@@ -59,5 +59,6 @@ namespace link_usb {
 void init();
 void poll();
 bool online();
+void send(const char* text);
 void requestRefresh();
 }  // namespace link_usb

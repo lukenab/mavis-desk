@@ -11,6 +11,8 @@ size_t len = 0;
 bool overflow = false;
 Job incoming[MAX_JOBS];  // gom đủ gói rồi mới thay, tránh màn hình hiện nửa cũ nửa mới
 int inCount = 0, inTotal = 0;
+constexpr uint32_t KICK_AFTER_MS = 60;
+uint32_t kickMs = 0;  // lúc gửi tin gần nhất, 0 = không còn gì phải đẩy
 int inActive = 0, inWaiting = 0, inAgents = 0;
 
 void copy(char* dst, size_t n, const char* src) {
@@ -34,10 +36,10 @@ void handle(char* s) {
     }
   }
   if (!strcmp(f[0], "PING")) {
-    Serial.print("HELLO mavis-desk 1\n");
+    send("HELLO mavis-desk 1\n");
   } else if (!strcmp(f[0], "SND") && n >= 3) {  // nghe thử: SND <0..3> <âm lượng>
     audio::play((audio::Sound)constrain(atoi(f[1]), 0, audio::SND_COUNT - 1), constrain(atoi(f[2]), 0, 100));
-    Serial.printf("SND %s\n", audio::ready() ? "OK" : "NO_CODEC");
+    send(audio::ready() ? "SND OK\n" : "SND NO_CODEC\n");
   } else if (!strcmp(f[0], "T") && n >= 3) {
     model.epoch = strtoul(f[1], nullptr, 10);
     model.tz = atol(f[2]);
@@ -99,7 +101,18 @@ void init() {
   Serial.setTxTimeoutMs(5);  // không treo giao diện khi máy tính không đọc cổng
 }
 
+// Driver USB đôi khi giữ tin lại trong bộ đệm tới lần ghi kế tiếp,
+// nên sau mỗi tin gửi thêm một dòng trống để đẩy nó đi (cầu nối bỏ qua dòng trống).
+void send(const char* text) {
+  Serial.print(text);
+  kickMs = millis() | 1;
+}
+
 void poll() {
+  if (kickMs && millis() - kickMs >= KICK_AFTER_MS) {
+    kickMs = 0;
+    Serial.print("\n");
+  }
   while (Serial.available() > 0) {
     const char c = (char)Serial.read();
     if (c == '\n') {
@@ -115,5 +128,5 @@ void poll() {
 }
 
 bool online() { return model.rxMs && millis() - model.rxMs < LINK_TIMEOUT_MS; }
-void requestRefresh() { Serial.print("REFRESH\n"); }
+void requestRefresh() { send("REFRESH\n"); }
 }  // namespace link_usb

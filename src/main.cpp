@@ -91,11 +91,13 @@ static void playNotice() {
   const char k = model.notice.kind;
   const audio::Sound s = k == 'W' ? audio::SND_WAITING : k == 'D' ? audio::SND_DONE : audio::SND_LIMIT;
   if (ui::quietNow() || !ui::settings.volume || !audio::ready()) {
-    Serial.print("MUTED\n");
+    link_usb::send("MUTED\n");
     return;
   }
   audio::play(s, ui::settings.volume);
-  Serial.printf("SOUND %d\n", (int)s);
+  char b[16];
+  snprintf(b, sizeof(b), "SOUND %d\n", (int)s);
+  link_usb::send(b);
 }
 
 void setup() {
