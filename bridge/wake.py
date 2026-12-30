@@ -78,7 +78,6 @@ class Ear:
         got = link.hear(self.at)
         if got is None:  # tắt trong Cài đặt, hoặc board đang đọc câu trả lời
             self.buf, self.at, self.skip = b"", 0, False
-            self.next = time.time() + 1
             return None
         at, data = got
         if at != self.at:  # board đã bỏ đoạn giữa

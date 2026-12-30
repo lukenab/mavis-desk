@@ -182,7 +182,7 @@ void handle(char* s) {
     model.active = inActive;
     model.waiting = inWaiting;
     model.agents = inAgents;
-    model.rxMs = millis() | 1;
+    model.rxMs = stamp();
   } else if (!strcmp(f[0], "N") && n >= 4) {
     model.notice.kind = f[1][0];
     COPY(model.notice.title, f[2]);
@@ -203,7 +203,7 @@ void init() {
 // nên sau mỗi tin gửi thêm một dòng trống để đẩy nó đi (cầu nối bỏ qua dòng trống).
 void send(const char* text) {
   Serial.print(text);
-  kickMs = millis() | 1;
+  kickMs = stamp();
 }
 
 void poll() {

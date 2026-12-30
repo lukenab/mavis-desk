@@ -15,6 +15,7 @@ SAID = VOICE_DIR / "said"  # tiếng đã tạo, câu nào lặp lại thì kh�
 KEEP = 200                 # số câu giữ lại, khoảng 20 MB
 VOICE = "OesJMhCbWg0cas2cELY2"  # Mavis Butler, giọng tự thiết kế
 MODEL = "eleven_v4_turbo"       # tiếng về sau khoảng 1 giây; v3 mất 8 giây
+QUIET = 450                # biên độ, dưới mức này coi như im lặng (câu đọc có đỉnh khoảng 30000)
 RATE, MAX_SECONDS = 16000, 20   # bằng SAY_MAX trong src/audio.h
 
 
@@ -93,15 +94,27 @@ def machine(pcm):
     return (y * .92 / np.abs(y).max() * 32767).astype("<i2").tobytes()
 
 
+def trim(pcm):
+    """Bỏ phần gần như im lặng ở cuối câu, để đọc xong là mic mở lại ngay."""
+    x = np.frombuffer(pcm, "<i2").astype(float)
+    loud = np.flatnonzero(np.abs(x) > QUIET)
+    fade = RATE // 20
+    if not loud.size or loud[-1] + fade >= len(x):
+        return pcm
+    x = x[:loud[-1] + fade]
+    x[-fade:] *= np.linspace(1, 0, fade)
+    return x.astype("<i2").tobytes()
+
+
 def say(text):
     """Tiếng đã xử lý, sẵn sàng gửi sang board."""
     file = SAID / (hashlib.sha1(f"{VOICE}|{MODEL}|1|{text}".encode()).hexdigest() + ".pcm")
     if file.exists():
         file.touch()
-        return file.read_bytes()
+        return trim(file.read_bytes())
     pcm = machine(eleven(text, load_key(), timeout=8))[:RATE * 2 * MAX_SECONDS]
     SAID.mkdir(parents=True, exist_ok=True)
     file.write_bytes(pcm)
     for old in sorted(SAID.glob("*.pcm"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
         old.unlink(missing_ok=True)
-    return pcm
+    return trim(pcm)

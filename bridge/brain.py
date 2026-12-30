@@ -67,13 +67,14 @@ class Brain:
             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
         def read(proc=self.proc, replies=self.replies):
-            for line in proc.stdout:
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                if d.get("type") == "result":
-                    replies.put(d)
+            with proc.stdout:
+                for line in proc.stdout:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if d.get("type") == "result":
+                        replies.put(d)
             replies.put(dict(is_error=True, result="claude đã đóng"))
         threading.Thread(target=read, daemon=True).start()
 

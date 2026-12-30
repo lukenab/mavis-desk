@@ -530,7 +530,7 @@ void tapSetup(int x, int y) {
       }
       break;
     default:
-      refreshMs = millis() | 1;
+      refreshMs = stamp();
       link_usb::requestRefresh();
       return;
   }

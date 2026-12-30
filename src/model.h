@@ -1,6 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
+// Mốc giờ, 0 nghĩa là chưa có. Không được lớn hơn millis(), kẻo phép trừ ra số khổng lồ
+inline uint32_t stamp() { return max<uint32_t>(millis(), 1); }
+
 // Dữ liệu nhận từ cầu nối trên máy tính (bridge/mavis.py)
 enum JobState : uint8_t { JOB_IDLE = 0, JOB_BUSY = 1, JOB_WAITING = 2 };
 

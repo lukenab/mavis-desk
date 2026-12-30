@@ -10,7 +10,7 @@ char heard[200], text[500];
 
 namespace {
 constexpr uint32_t THINK_LIMIT_MS = 45000, ANSWER_MS = 10000, AFTER_SPEECH_MS = 4000;
-constexpr uint32_t EAR_LIMIT_MS = 3000, EAR_AFTER_SPEECH_MS = 300;
+constexpr uint32_t EAR_LIMIT_MS = 3000, EAR_AFTER_SPEECH_MS = 100;
 State now = OFF;
 uint32_t changedMs = 0, spokeMs = 0, earMs = 0;
 void go(State s) {
@@ -37,7 +37,7 @@ bool think() {
   return true;
 }
 
-void keepEar() { earMs = millis() | 1; }
+void keepEar() { earMs = stamp(); }
 bool earOpen() { return audio::monitoring(); }
 
 void close() {

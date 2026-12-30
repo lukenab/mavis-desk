@@ -311,7 +311,7 @@ class Voice:
             if bad > 3:
                 raise RuntimeError("tiếng bị hỏng khi truyền qua USB")
             at = int(reply)
-            self.quiet_at = self.quiet_at or time.time() + total / speech.RATE - 0.1  # lúc board đọc xong
+            self.quiet_at = self.quiet_at or time.time() + total / speech.RATE + 0.15  # lúc board đọc xong, kể cả lúc bật loa
             tick()
         return True
 

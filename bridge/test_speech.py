@@ -34,9 +34,16 @@ class Speech(unittest.TestCase):
             for t in "abc":
                 speech.say(t)
             self.assertEqual(len(list(speech.SAID.iterdir())), 2)
-        self.assertEqual(len(first), 32000 + 8000)  # thêm 0,25 giây tiếng dội
+        self.assertEqual(len(speech.machine(tone)), 32000 + 8000)  # thêm 0,25 giây tiếng dội
+        self.assertTrue(32000 < len(first) < 40000)  # bớt đoạn dội đã tắt hẳn
         self.assertLessEqual(np.abs(np.frombuffer(first, "<i2")).max(), 30200)
         self.assertEqual(speech.machine(bytes(100)), bytes(100))
+
+    def test_no_silence_after_last_word(self):
+        word, quiet = np.full(16000, 9000, "<i2"), np.full(8000, 60, "<i2")
+        pcm = speech.trim(np.concatenate([word, quiet, word, quiet]).tobytes())  # chỗ ngừng giữa câu vẫn còn
+        self.assertEqual(len(pcm) // 2, 40000 + 800 - 1)
+        self.assertEqual(speech.trim(bytes(200)), bytes(200))
 
 
 if __name__ == "__main__":
