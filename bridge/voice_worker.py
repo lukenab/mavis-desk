@@ -2,7 +2,7 @@
 
 Nhận qua stdin: một dòng JSON, kèm n byte PCM 16 bit 16 kHz nếu có. Trả lời mỗi lệnh một dòng JSON.
   {"op": "audio", "reset": bool, "n": byte}  -> {"speech": bool, "tail": giây im sau tiếng nói cuối}
-  {"op": "text", "words": "gợi ý"}           -> {"text": câu nghe được}
+  {"op": "text", "words": {"vi": "gợi ý", "en": "gợi ý"}}  -> {"text": câu nghe được}
 Âm thanh chỉ nằm trong bộ nhớ, không ghi ra đĩa.
 """
 import json
@@ -38,9 +38,16 @@ def speech_tail(pcm):
     return (True, (len(pcm) - found[-1]["end"]) / RATE) if found else (False, 0.0)
 
 
+def language(model, pcm):
+    """Cậu chỉ nói tiếng Việt hoặc tiếng Anh, nên chỉ so hai tiếng này."""
+    score = dict(model.detect_language(normalize(pcm), vad_filter=True)[2])
+    return "en" if score.get("en", 0) > score.get("vi", 0) else "vi"
+
+
 def transcribe(model, pcm, words=None):
-    parts, _ = model.transcribe(normalize(pcm), language="vi", beam_size=5, condition_on_previous_text=False,
-                                vad_filter=True, hotwords=words)  # không lọc im lặng thì Whisper bịa chữ
+    lang = language(model, pcm)
+    parts, _ = model.transcribe(normalize(pcm), language=lang, beam_size=5, condition_on_previous_text=False,
+                                vad_filter=True, hotwords=(words or {}).get(lang))  # không lọc im lặng thì Whisper bịa chữ
     return " ".join(p.text.strip() for p in parts)
 
 

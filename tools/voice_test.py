@@ -18,7 +18,7 @@ import numpy as np
 from voice_worker import load_model, transcribe
 
 SECONDS = 6
-HINTS = "Nexus, EXE201, hạn mức, phiên, Mavis, Claude"
+HINTS = {"vi": "Nexus, EXE201, hạn mức, phiên, Mavis, Claude", "en": "Nexus, EXE201, Mavis, Claude"}
 SENTENCES = [
     "Còn bao nhiêu hạn mức",
     "Nexus đang làm gì",

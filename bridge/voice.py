@@ -21,7 +21,7 @@ MODEL = ROOT / ".voice/whisper-turbo-ct2/model.bin"
 IDLE_LIMIT = 600   # giây không dùng thì đóng mô hình, trả bộ nhớ card đồ họa
 PAUSE = 0.9        # giây im lặng sau câu nói thì coi như nói xong
 NO_SPEECH = 5      # giây không nghe thấy tiếng người thì thôi
-HINTS = ["hạn mức", "phiên", "Mavis", "Claude"]
+HINTS = {"vi": ["hạn mức", "phiên", "Mavis", "Claude"], "en": ["usage limit", "session", "Mavis", "Claude"]}
 PART = 8000        # số mẫu mỗi đoạn tiếng gửi sang board, nửa giây
 
 
@@ -60,18 +60,24 @@ def find_session(heard, items):
 
 def answer(heard, items, usage):
     """(hiểu được không, chữ hiện trên màn hình, chữ đem đọc)"""
-    q = fold(heard)
+    q = re.sub(r"^((hey|hi|hello|ok|okay) (mavis|marvis|jarvis)\b|(mavis|marvis|jarvis) (?=what|how|which|when|is|are|any|do)) ?", "",
+               fold(heard))
     if not q:
         return False, *butler.SILENCE
     if re.search(r"\b(han|hang|hanh|hen|hanh) muc\b|\busage\b|\bgioi han\b|\blam moi\b|\bdu dung\b|\bphan tram\b"
-                 r"|\bkhung (5|nam)\b", q):
+                 r"|\bkhung (5|nam)\b"
+                 r"|\b(limits?|quota|allowance)\b|\bhow much\b.*\b(left|remain\w*)\b|\bwhen\b.*\bresets?\b", q):
         return True, *butler.usage(q, usage)
-    asks = re.search(r"\b(dang|lam gi|sao roi|the nao|toi dau|den dau|xong chua|bao lau|tien do|ra sao)\b", q)
-    if asks and (s := find_session(heard, items)):
+    asks = re.search(r"\b(dang|lam gi|sao roi|the nao|toi dau|den dau|xong chua|bao lau|tien do|ra sao"
+                     r"|doing|status|progress|working on|going|how far|how long|how s|how is|what s|what is|done|finished)\b", q)
+    if asks and (s := find_session(q, items)):
         return True, *butler.session(s)
-    if re.search(r"\b(can|cho) (tui|toi|minh|cau|duyet)\b", q):
+    if re.search(r"\b(can|cho) (tui|toi|minh|cau|duyet)\b"
+                 r"|\b(needs?|requires?|wants?|waiting (for|on)) (me|my)\b|\bneeds? (approval|attention)\b", q):
         return True, *butler.sessions(items, True)
-    if re.search(r"\bphien\b|\bclaude\b.*\blam\b", q) and (asks or re.search(r"\b(may|bao nhieu|nao)\b", q)):
+    if re.search(r"\bphien\b|\bclaude\b.*\blam\b", q) and (asks or re.search(r"\b(may|bao nhieu|nao)\b", q)) \
+            or re.search(r"\bsessions?\b", q) and re.search(r"\b(how many|which|what|any|running|active|list)\b", q) \
+            or re.search(r"\b(what s|what is|anything|who s) (still |currently )?(running|going on|happening)\b", q):
         return True, *butler.sessions(items, False)
     return False, *butler.refuse()
 
@@ -236,7 +242,7 @@ class Voice:
                 tick()
                 link.lines()
                 time.sleep(0.02)
-        words = ", ".join(dict.fromkeys([n[:30] for n in names[:8]] + HINTS))
+        words = {lang: ", ".join(dict.fromkeys([n[:30] for n in names[:8]] + more)) for lang, more in HINTS.items()}
         self.worker.send(op="text", words=words)
         r = wait_reply()
         self.worker.used = time.time()

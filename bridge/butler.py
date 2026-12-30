@@ -124,7 +124,9 @@ def usage(q, u):
     if not u.value:
         return same("I have no usage figures yet, sir. Do try again shortly.")
     now, seen = time.time(), {}
-    week, five = "tuan" in q, bool(re.search(r"\b(5|nam) (gio|h)\b|\b5h\b", q))
+    week, five = bool(re.search(r"\b(tuan|week|weekly)\b", q)), bool(
+        re.search(r"\b(5|nam|five) ?(gio|h|hours?)\b", q))
+    reset_only = bool(re.search(r"\blam moi\b|\bresets?\b", q))
     for key in ("five", "week"):
         pct, reset = u.value[key]
         if pct < 0 or week != five and week != (key == "week"):
@@ -137,7 +139,7 @@ def usage(q, u):
         return same("I have no figure for that one, sir.")
     if len(seen) == 2:
         (a, a_reset, a_fate), (b, b_reset, b_fate) = seen["five"], seen["week"]
-        if "lam moi" in q and a_reset and b_reset:
+        if reset_only and a_reset and b_reset:
             return same(f"The five-hour window resets at {a_reset}, sir, and the week on {b_reset}.".replace(
                 f"on {b_reset}", f"{'on' if ' ' in b_reset else 'at'} {b_reset}"))
         return same(f"{a} percent left in the five-hour window, sir{a_fate and ', ' + a_fate}. "
@@ -147,7 +149,7 @@ def usage(q, u):
     when = f"{'on' if ' ' in reset else 'at'} {reset}"
     if not left:
         return same(f"The {name} is spent, sir." + (f" It resets {when}." if reset else ""))
-    if "lam moi" in q and reset:
+    if reset_only and reset:
         return same(f"The {name} resets {when}, sir. {left} percent remains.")
     end = fate and ", " + fate
     if left <= 15:

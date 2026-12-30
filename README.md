@@ -17,7 +17,7 @@
 - **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state
-- **Voice questions (optional)**: tap the mascot and ask in Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used. Answers appear in English, in the manner of a butler.
+- **Voice questions (optional)**: tap the mascot and ask in English or Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used. Answers appear in English, in the manner of a butler.
 - **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
 - **Touch settings**: brightness, volume, LED, spoken answers, quiet hours, screen flip, and usage refresh
 

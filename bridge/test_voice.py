@@ -45,6 +45,26 @@ class Answers(unittest.TestCase):
         self.assertIn("EXE201 is awaiting your approval", self.ask("EXE201 đang làm gì")[1])
         self.assertIn("Mavis", self.ask("Mavis sao rồi")[1])
 
+    def test_english_questions(self):
+        for q, want in (("How much of my limit is left?", "38 percent left in the five-hour"),
+                        ("Hey Mavis, what's my usage?", "The week has 65"),
+                        ("How much do I have left this week?", "weekly allowance"),
+                        ("When does the five-hour window reset?", "five-hour window resets"),
+                        ("When does my 5-hour limit reset?", "five-hour window resets"),
+                        ("What is Nexus doing?", "Nexus is running its tests"),
+                        ("How's Nexus going?", "Nexus is running its tests"),
+                        ("Is EXE 201 done yet?", "EXE201 is awaiting your approval"),
+                        ("How many sessions are running?", "Three sessions are running"),
+                        ("Mavis, what's running?", "Three sessions are running"),
+                        ("What's going on?", "Three sessions are running"),
+                        ("Does anything need me?", "requires your attention, sir: EXE201"),
+                        ("Which session is waiting for me?", "requires your attention, sir: EXE201")):
+            ok, a, _ = self.ask(q)
+            self.assertTrue(ok and want in a, (q, a))
+        for q in ("Run the tests for Nexus", "What's the weather like today?", "Tell me a joke", "Start a new session",
+                  "Reset my computer", "Who are you?"):
+            self.assertFalse(self.ask(q)[0], q)
+
     def test_vietnamese_names_and_details_are_not_sent_out(self):
         _, shown, said = self.ask("trang đăng nhập đang tới đâu")
         self.assertTrue(shown.startswith("Thêm trang") and said.startswith("That session is"), (shown, said))
@@ -155,7 +175,7 @@ class Conversation(unittest.TestCase):
         self.assertIn("STOP\n", sent)
         self.assertIn("V\t1\tNexus đang làm gì\tNexus is running its tests, sir.", sent)
         self.assertEqual(sum(n for _, n in v.worker.cmds), 40000)  # đủ âm thanh, không lặp, không thiếu
-        self.assertIn("Nexus", v.worker.cmds[-1][0]["words"])
+        self.assertIn("Nexus", v.worker.cmds[-1][0]["words"]["en"])
 
     def test_silence_cancel_and_failure(self):
         _, r, sent = self.talk(FakeBoard(90000), *[dict(speech=False, tail=0)] * 9)
