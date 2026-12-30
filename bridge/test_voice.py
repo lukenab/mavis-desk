@@ -181,8 +181,9 @@ class FakeBrain:
 
     def start(self): pass
 
-    def ask(self, question, cancelled):
+    def ask(self, question, cancelled, named=True):
         self.asked.append(question)
+        self.named = named
         if cancelled():
             return None
         a = self.answers.pop(0)
@@ -272,10 +273,11 @@ class Calling(unittest.TestCase):
                             ("Mình đi ăn", None), ("Máy tính chậm quá", None), ("Mắc quá", None), ("Mavis", ""), ("", None)):
             self.assertEqual(wake.called(heard, voice.fold, voice.sound), rest, heard)
 
-    def hear(self, said, *replies, polls=12, **board):
+    def hear(self, said, *replies, polls=12, follow=0.0, extra=0, haiku="Canberra, sir.", **board):
         v, board = voice.Voice(), FakeBoard(0, **(board or dict(muted=True)))
         v.worker = v.ear.worker = FakeWorker(*replies)
-        v.brain = self.brain = FakeBrain("Canberra, sir.")
+        v.brain = self.brain = FakeBrain(haiku)
+        v.follow, v.extra = time.time() + follow, extra
         board.said = said
         v.attach(board)
         with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), \
@@ -307,6 +309,30 @@ class Calling(unittest.TestCase):
         self.assertGreater(time.time() - began, 0.2)  # chờ đọc xong 0,3 giây, trừ 0,1
         _, sent = self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text="Mavis!"), hush_at=0)
         self.assertNotIn("CALL\t0", sent)  # chạm để đóng thì không mở mic
+
+    def test_follow_up_without_name(self):
+        def say(text, **kw):
+            return self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text=text), dict(text=text), **kw)
+        v, sent = say("And how many people live there?", follow=5)
+        self.assertIn("V\t1\tAnd how many people live there?\tCanberra, sir.", sent)
+        self.assertFalse(self.brain.named)
+        self.assertTrue(v.extra == 1 and v.follow > time.time() + 4)
+        v, sent = say("What is Nexus doing?", follow=5)
+        self.assertTrue("Nexus is running its tests" in sent and not self.brain.asked)
+        for text, kw in (("What is Nexus doing?", dict(follow=-1)),        # đã quá 5 giây
+                         ("Mai mình họp nhóm nhé", dict(follow=5, haiku="")),  # Haiku thấy không phải nói với Mavis
+                         ("Thank you.", dict(follow=5)), ("OK thanks.", dict(follow=5)), ("Cảm ơn nhé", dict(follow=5))):
+            v, sent = say(text, **kw)
+            self.assertNotIn("CALL", sent, text)
+            self.assertLess(v.follow, time.time())
+        v, sent = say("Ừ.", follow=5)
+        self.assertTrue("CALL" not in sent and v.follow > time.time() + 4)
+        v, sent = say("Tell me more please", follow=5, extra=voice.FOLLOW_MAX - 1)
+        self.assertTrue("V\t1" in sent and v.follow == 0)  # đủ số câu, phải gọi tên lại
+        for q in ("Thanks for what?", "How good is it?", "OK, what about France?", "Còn nước Pháp thì sao"):
+            self.assertFalse(voice.ends_talk(q), q)
+        for q in ("Thank you, Mavis.", "OK thanks", "That's all", "Thôi được rồi", "Cảm ơn các bạn"):
+            self.assertTrue(voice.ends_talk(q), q)
 
     def test_lost_reply_is_asked_again(self):
         board = FakeBoard(0)

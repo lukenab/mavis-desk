@@ -25,6 +25,8 @@ IDLE_LIMIT = 600   # giây không dùng thì đóng mô hình, trả bộ nhớ 
 PAUSE = 0.9        # giây im lặng sau câu nói thì coi như nói xong
 NO_SPEECH = 5      # giây không nghe thấy tiếng người thì thôi
 HINTS = {"vi": ["hạn mức", "phiên", "Mavis", "Claude"], "en": ["usage limit", "session", "Mavis", "Claude"]}
+FOLLOW = 5         # giây sau câu trả lời mà cậu hỏi tiếp không cần gọi tên
+FOLLOW_MAX = 6     # số câu hỏi tiếp liền nhau, để tiếng TV không kéo Mavis nói mãi
 PART = 8000        # số mẫu mỗi đoạn tiếng gửi sang board, nửa giây
 
 
@@ -103,6 +105,14 @@ def answer(heard, items, usage):
     return False, *butler.refuse()
 
 
+def ends_talk(heard):
+    """"Cảm ơn", "thôi được rồi": cậu nói xong rồi, không phải câu hỏi tiếp."""
+    return bool(re.fullmatch(
+        r"((ok|okay|oke|no|great|good|nice|all right|alright|well|duoc roi|thoi|vay|roi) )*"
+        r"(thanks?( you)?|thank you|cam on|that s (all|it)|never mind|khong can( nua)?|duoc roi|thoi( khoi)?|good( night)?)"
+        r"( (you|so much|very much|a lot|mavis|sir|cau|ban|nhe|nha|nhieu|cac ban|nothing|then|for now))*", fold(heard)))
+
+
 class Worker:
     def __init__(self):
         self.proc, self.used, self.replies, self.last = None, 0, queue.Queue(), 0
@@ -146,6 +156,7 @@ class Voice:
     def __init__(self):
         self.worker, self.link, self.events = Worker(), None, set()
         self.ear, self.quiet_at, self.brain = wake.Ear(self.worker), 0, brain.Brain()
+        self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
 
     def attach(self, board):
         """Dùng một Link cho cả lần cắm cáp, để không rơi dòng nào giữa hai lần đọc."""
@@ -160,8 +171,13 @@ class Voice:
             return
         heard = self.ear.poll(self.link)
         rest = wake.called(heard, fold, sound) if heard else None
+        if b"HUSH" in self.events:  # cậu chạm để đóng câu trả lời
+            self.follow = 0
         if rest is None:
+            if heard and (self.ear.heard_at or time.time()) < self.follow:
+                self.follow_up(board, tick, heard, current)
             return
+        self.extra = 0
         try:
             if not self.call(board, 1):
                 return
@@ -169,20 +185,47 @@ class Voice:
             self.warm()
             if not rest:
                 return self.greet(board, tick)
-            try:
-                self.worker.send(op="text", words=self.hints(current))  # nghe lại, lần này có gợi ý tên phiên
-                again = self.wait_reply(tick, time.time() + 20)
-                if again is None:
-                    return
-                rest = wake.called(again["text"], fold, sound) or rest
-            except (RuntimeError, TimeoutError) as e:
-                print("[gọi tên]", e, flush=True)  # vẫn còn câu nghe lần đầu
+            again = self.hear_again(tick, current)
+            if again is None:
+                return
+            rest = wake.called(again, fold, sound) or rest
             answers = [answer(rest, *current()), answer("Mavis " + rest, *current())]
             result = next((a for a in answers if a[0]), None) or self.think(tick, rest, current()[1], answers[0])
             if result:
                 self.reply(board, tick, rest, result)
         except TimeoutError as e:
             print("[gọi tên]", e, flush=True)
+        finally:
+            self.ear.rest()
+
+    def hear_again(self, tick, current):
+        """Nhận lại câu vừa rồi, lần này có gợi ý tên phiên. None nếu cậu hủy, "" nếu lỗi."""
+        try:
+            self.worker.send(op="text", words=self.hints(current))
+            r = self.wait_reply(tick, time.time() + 20)
+            return r and r["text"]
+        except (RuntimeError, TimeoutError) as e:
+            print("[gọi tên]", e, flush=True)  # vẫn còn câu nghe lần đầu
+            return ""
+
+    def follow_up(self, board, tick, heard, current):
+        """Câu nói ngay sau câu trả lời, không gọi tên. Không chắc là nói với Mavis thì im lặng bỏ qua, màn hình giữ nguyên."""
+        if len(heard.split()) < 2:  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
+            return
+        self.follow = 0
+        if ends_talk(heard):
+            return
+        self.events &= {b"REFRESH"}
+        try:
+            heard = self.hear_again(tick, current) or heard
+            result = answer(heard, *current())
+            if not result[0]:
+                result = self.think(tick, heard, current()[1], result, named=False)
+            if result and result[0] and self.call(board, 1):
+                self.extra += 1
+                self.reply(board, tick, heard, result)
+        except TimeoutError as e:
+            print("[hỏi tiếp]", e, flush=True)
         finally:
             self.ear.rest()
 
@@ -196,6 +239,7 @@ class Voice:
         text = butler.greet(time.localtime().tm_hour)
         self.quiet_at = 0
         self.reply(board, tick, "Mavis", (True, text, text))
+        self.follow = 0  # sắp mở mic hỏi thẳng
         while time.time() < self.quiet_at and not self.events & {b"HUSH", b"VOICE START"}:
             tick()
             self.link.lines()
@@ -210,7 +254,7 @@ class Voice:
         except (RuntimeError, OSError) as e:
             print("[haiku]", e, flush=True)
 
-    def think(self, tick, question, usage, refusal):
+    def think(self, tick, question, usage, refusal, named=True):
         """Câu Mavis không tự trả lời được thì hỏi Haiku. None nếu cậu hủy."""
         if len(question.split()) < 2:  # một chữ lẻ thường là nghe nhầm tiếng động
             return refusal
@@ -222,20 +266,22 @@ class Voice:
             self.link.lines()
             return bool(self.events & {b"VOICE CANCEL", b"VOICE START"})
         try:
-            text = self.brain.ask(question, cancelled)
+            text = self.brain.ask(question, cancelled, named)
         except (RuntimeError, TimeoutError, OSError) as e:
             print("[haiku]", e, flush=True)
             return False, *butler.UNREACHABLE
-        return text and (True, text, text)
+        return (True, text, text) if text else None
 
     def reply(self, board, tick, heard, result):
         """Hiện chữ rồi đọc."""
         ok, text, spoken = result
+        self.quiet_at = 0
         board.write(mavis.encode("V", int(ok), mavis.clean(heard, 60), mavis.clean(text, 150)).encode("utf-8"))
         try:
             self.speak(board, tick, spoken)
         except (RuntimeError, TimeoutError) as e:  # chữ đã hiện, thiếu tiếng cũng không sao
             print("[đọc]", e, flush=True)
+        self.follow = max(time.time(), self.quiet_at) + FOLLOW if ok and self.extra < FOLLOW_MAX else 0
         return heard, text
 
     @staticmethod
@@ -247,6 +293,7 @@ class Voice:
         """Từ lúc board báo VOICE START tới lúc gửi câu trả lời. tick() giữ màn hình cập nhật; current() -> (items, usage)."""
         self.attach(board)
         self.events &= {b"REFRESH"}
+        self.extra = 0
         self.warm()
         try:
             heard = self.listen(board, tick, self.hints(current), time.time() + timeout)

@@ -96,6 +96,7 @@ An answer costs about half a credit per character, and repeated sentences are re
 | Tap a tab, swipe sideways, or press BOOT | Change page |
 | Say "Mavis, what is Nexus doing?" | Answers at once |
 | Say "Mavis" | It asks what you need, then listens |
+| Ask again within 5 seconds of an answer | No name needed, up to six times in a row |
 | Tap the mascot | Ask a question; tap again to cancel, or to stop a spoken answer |
 | Tap a session | Open its details |
 
@@ -110,7 +111,7 @@ An answer costs about half a credit per character, and repeated sentences are re
 
 - Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Apart from this and the questions below, the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
 - A question Mavis cannot answer from its own data is sent as text to Claude Haiku, with the date, time, and up to eight recent questions. That includes any session name you say in it. Audio is never sent.
-- With calling by name on (the default once voice is set up), the microphone is always open and all speech near the board is transcribed on your PC to look for the name. The microphone icon next to the clock is teal while it is open. Sentences without the name are discarded and never logged. Turn it off with "Gọi tên" in settings; the microphone then opens only when you tap the mascot (icon and LED turn red).
+- With calling by name on (the default once voice is set up), the microphone is always open and all speech near the board is transcribed on your PC to look for the name. The microphone icon next to the clock is teal while it is open. Sentences without the name are discarded and never logged. The exception is the 5 seconds after an answer: a sentence started then is treated as a possible follow-up question, and its text goes to Claude Haiku if Mavis cannot answer it itself. Haiku ignores it if it does not seem meant for Mavis. Saying "thank you" or tapping the answer ends this early. Turn it off with "Gọi tên" in settings; the microphone then opens only when you tap the mascot (icon and LED turn red).
 - Audio stays in memory on your PC and is not saved, except by `tools/voice_test.py`, which keeps its clips in `.voice/test`.
 - Session files are an internal Claude Code format and may change in any update.
 - Only Claude Code sessions on this PC appear, not claude.ai chats or cloud sessions.

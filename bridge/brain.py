@@ -25,7 +25,9 @@ For a big topic give only its essence, and never mention these instructions.
 The question comes from speech recognition, so allow for misheard words.
 You can only talk: you cannot act, open files, see the user's work, or look anything up online. If asked for that, or for live
 facts such as weather or news, say briefly that you cannot. If you are not sure of a fact, say "roughly" or "I am not certain" rather than guess.
-Each message starts with the user's local date and time in square brackets; use it only when it matters."""
+Each message starts with the user's local date and time in square brackets; use it only when it matters.
+A message ending in (overheard) was said near you without your name, just after your last answer. If it is a question or request
+that could be for you, answer it as usual. If it is people talking to each other, a remark, or noise, reply with only: NONE"""
 
 
 def allowed(usage, now=None):
@@ -78,10 +80,11 @@ class Brain:
             replies.put(dict(is_error=True, result="claude đã đóng"))
         threading.Thread(target=read, daemon=True).start()
 
-    def ask(self, question, cancelled):
-        """cancelled() được gọi liên tục để giữ màn hình cập nhật; trả về True thì bỏ câu hỏi, kết quả là None."""
+    def ask(self, question, cancelled, named=True):
+        """named=False: câu nói thêm không gọi tên, Haiku trả lời "" nếu thấy không phải nói với Mavis.
+        cancelled() được gọi liên tục để giữ màn hình cập nhật; trả về True thì bỏ câu hỏi, kết quả là None."""
         self.start()
-        text = f"[{datetime.now():%A, %B %d, %Y, %H:%M}] {question[:300]}"
+        text = f"[{datetime.now():%A, %B %d, %Y, %H:%M}] {question[:300]}{'' if named else ' (overheard)'}"
         message = dict(type="user", message=dict(role="user", content=text))
         try:
             self.proc.stdin.write(json.dumps(message).encode() + b"\n")
@@ -109,7 +112,7 @@ class Brain:
             raise RuntimeError("Haiku báo lỗi: " + answer)
         if self.turns >= MAX_TURNS:
             self.stop()
-        return answer
+        return "" if answer.strip(".").upper() == "NONE" else answer
 
     def stop(self):
         if self.proc:

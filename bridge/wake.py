@@ -41,6 +41,7 @@ class Ear:
     def rest(self, pause=0.0):
         """Bỏ mọi tiếng đang giữ, nghe lại từ đầu."""
         self.buf, self.at, self.waiting, self.skip, self.next = b"", 0, None, False, time.time() + pause
+        self.began = self.heard_at = None  # lúc bắt đầu nghe thấy tiếng người: câu đang nói, câu vừa nói xong
 
     def poll(self, link):
         """Gọi liên tục, không chặn lâu. Trả về câu vừa nói xong, chưa xét có gọi tên hay không."""
@@ -69,7 +70,7 @@ class Ear:
                 raise RuntimeError(r["error"])
             op, self.waiting = self.waiting[0], None
             if op == "text":
-                self.buf = b""
+                self.buf, self.heard_at, self.began = b"", self.began, None
                 return r["text"] or None
             return self.judge(r["speech"], r["tail"])
         if time.time() < self.next:
@@ -89,6 +90,7 @@ class Ear:
             self.ask("audio", self.buf, reset=True, n=len(self.buf))
 
     def judge(self, speech, tail):
+        self.began = (self.began or time.time()) if speech else None
         if not speech:
             self.buf, self.skip = self.buf[-KEEP:], False
         elif tail > PAUSE:

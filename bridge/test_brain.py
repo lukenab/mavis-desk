@@ -11,6 +11,7 @@ import json, sys, time
 n = 0
 for line in sys.stdin:
     q = json.loads(line)["message"]["content"]; n += 1
+    if q.endswith("(overheard)"): print(json.dumps({"type": "result", "result": "NONE."}), flush=True); continue
     print("rác"); print(json.dumps({"type": "assistant"}))
     if q.endswith("slow"): time.sleep(30)
     if q.endswith("die"): break
@@ -40,10 +41,11 @@ class BrainTest(unittest.TestCase):
     def test_answers_and_starts_over(self):
         self.assertRegex(self.ask("hi"), r"^1 \[\w+day, \w+ \d+, \d{4}, \d\d:\d\d\] hi$")
         self.assertRegex(self.ask("again"), "^2 ")
+        self.assertEqual(self.b.ask("họp chưa", lambda: False, named=False), "")
         cmd, kw = self.calls[0]
         self.assertEqual(cmd[cmd.index("--tools") + 1], "")
         self.assertFalse({"ANTHROPIC_API_KEY", "CLAUDECODE"} & set(kw["env"]))
-        for _ in range(brain.MAX_TURNS - 2):
+        for _ in range(brain.MAX_TURNS - 3):
             self.ask("x")
         self.assertRegex(self.ask("fresh"), "^1 ")
         self.assertEqual(len(self.calls), 2)
