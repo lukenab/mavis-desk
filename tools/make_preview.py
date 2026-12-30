@@ -25,6 +25,8 @@ class S:
             k=t.rfind(' ',0,n+1); k=k if k>0 else n
             s.put(f,x,y,c,t[:k]); t=t[k:].lstrip(); y+=lh
     def head(s,t): s.d.ellipse((9,12,17,20),fill=GREEN); s.put(f15,24,7,TEXT,t); s.R(f15,311,7,TEXT,'12:57')
+    def mic(s,c):
+        s.rr(252,8,5,9,2,c); s.d.arc((249,11,259,20),0,180,fill=c); s.d.line((254,20,254,23),fill=c); s.d.line((251,23,257,23),fill=c)
     def nav(s,p):
         s.d.line((0,210,320,210),fill=LINE)
         for i,n in enumerate(['Chính','Công việc','Cài đặt']):
@@ -62,7 +64,7 @@ def home(wait=0,n=0):
     s=S(); s.head('Trợ lý Claude'); s.mas(54,67 if n else 76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
     s.agents(n); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
 def multi():
-    s=S(); s.head('Trợ lý Claude'); s.mas(54,67,0); s.C(f12,54,107,DIM,'Chạm để nói'); s.put(f15,106,33,CORAL,'2 phiên đang làm',206)
+    s=S(); s.head('Trợ lý Claude'); s.mas(54,67,0); s.C(f12,54,107,TEAL,'Gọi “Mavis”'); s.put(f15,106,33,CORAL,'2 phiên đang làm',206)
     for i,(n,ac,st) in enumerate([('Thêm trang đăng nhập cho web','Sửa LoginPage.tsx','4/5'),('Viết tài liệu API','Đọc openapi.yaml','2/6')]):
         y=54+i*33; s.rr(106,y+3,3,26,1,CORAL); s.put(f12,115,y,TEXT,n,169); s.R(f12,312,y,DIM,st); s.put(f12,115,y+15,DIM,ac,197)
     s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
@@ -74,7 +76,7 @@ e=S(); e.head('< Quay lại'); e.put(f15,12,36,CORAL,'Đang làm việc'); e.R(f
 for i,(n,ac,t) in enumerate([('Tìm chỗ xử lý phiên đăng nhập','Đọc session.ts','2p'),('Viết test cho LoginPage','Chạy lệnh: Chạy test đăng nhập','0p')]):
     y=96+i*29; e.rr(16,y+4,3,21,1,TEAL); e.put(f12,26,y,TEXT,n,250); e.R(f12,304,y,DIM,t); e.put(f12,26,y+14,DIM,ac,278)
 e.prog(12,187,296,4,5,CORAL); e.nav(1)
-c=S(); c.head('Cài đặt'); c.step(0,'Độ sáng','78%'); c.step(1,'Âm lượng','60%'); c.pair(2,'Đèn báo','Giọng đọc'); c.but(3,'Im lúc 22g-7g','Bật',1); c.but(4,'Hướng màn hình','Lật ngược'); c.but(5,'Hạn mức: 1p trước','Cập nhật'); c.nav(2)
+c=S(); c.head('Cài đặt'); c.step(0,'Độ sáng','78%'); c.step(1,'Âm lượng','60%'); c.pair(2,'Đèn báo','Giọng đọc'); c.pair(3,'Im ban đêm','Gọi tên'); c.but(4,'Hướng màn hình','Lật ngược'); c.but(5,'Hạn mức: 1p trước','Cập nhật'); c.nav(2)
 d=home(1); d.rr(12,48,296,122,10,BG); d.rr(13,49,294,120,10,CARD,AMBER); d.put(f15,26,60,AMBER,'Claude cần cậu'); d.wrap(f12,26,86,268,3,17,TEXT,'Rà soát lỗi thanh toán: Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub'); d.R(f12,296,146,DIM,'Chạm để đóng')
 def voice(st,q='',t=''):
     s=S(); s.head('Trợ lý Claude'); s.mas(54,74 if st==0 else 62,0)
@@ -88,6 +90,8 @@ def voice(st,q='',t=''):
     else:
         s.rr(100,32,218,90,8,CARD); s.d.polygon([(100,68),(100,82),(93,75)],fill=CARD); s.put(f12,108,37,DIM,f'“{q}”',200); s.d.line((108,54,308,54),fill=LINE); s.wrap(f12,108,58,200,4,15,TEXT,t)
     s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
-L=[a,multi(),b,e,d,c,voice(0),voice(1,'Còn bao nhiêu hạn mức','38 percent left, sir, and 65 for the week.'),voice(1,'Nexus đang làm gì','Nexus is running its tests, sir. Step 4 of 6.')]; o=Image.new('RGB',(2*3*328+8,2*3*248+8),'#6b7280')
+L=[a,multi(),b,e,d,c,voice(0),voice(1,'Còn bao nhiêu hạn mức','38 percent left, sir, and 65 for the week.'),voice(1,'what is Nexus doing','Nexus is running its tests, sir. Step 4 of 6.')]
+for i,s in enumerate(L): s.mic(RED if i==6 else DIM if i>6 else TEAL)
+o=Image.new('RGB',(2*3*328+8,2*3*248+8),'#6b7280')
 for i,s in enumerate(L): o.paste(s.i.resize((640,480),0),(8+(i%3)*656,8+(i//3)*496))
 o.save(sys.argv[1])

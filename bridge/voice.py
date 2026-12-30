@@ -13,6 +13,7 @@ from pathlib import Path
 import butler
 import mavis
 import speech
+import wake
 from mic import Link
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -124,26 +125,72 @@ class Worker:
 class Voice:
     def __init__(self):
         self.worker, self.link, self.events = Worker(), None, set()
+        self.ear = wake.Ear(self.worker)
 
-    def converse(self, board, tick, current, timeout=40):
-        """Từ lúc board báo VOICE START tới lúc gửi câu trả lời. tick() giữ màn hình cập nhật; current() -> (items, usage)."""
-        self.events = set()
-        self.link = Link(board, self.events.add)
+    def attach(self, board):
+        """Dùng một Link cho cả lần cắm cáp, để không rơi dòng nào giữa hai lần đọc."""
+        if not self.link or self.link.board is not board:
+            self.events = set()
+            self.link = Link(board, self.events.add)
+            self.ear.rest()
+
+    def overhear(self, board, tick, current):
+        """Gọi liên tục lúc rảnh: nghe thấy tên thì trả lời, hoặc mở mic nghe câu hỏi."""
+        if not PYTHON.exists() or not MODEL.exists():
+            return
+        heard = self.ear.poll(self.link)
+        rest = wake.called(heard, fold, sound) if heard else None
+        if rest is None:
+            return
         try:
-            heard = self.listen(board, tick, [s["name"] for s in current()[0]], time.time() + timeout)
-            if heard is None:
-                return None  # cậu đã hủy
-            ok, text, spoken = answer(heard, *current())
-        except (RuntimeError, TimeoutError) as e:
-            print("[giọng nói]", e, flush=True)
-            self.worker.stop()
-            heard, ok, (text, spoken) = "", False, butler.BROKEN
+            board.write(b"CALL\t%d\n" % bool(rest))
+            if self.link.wait(b"CALL ", 2) != b"CALL OK" or not rest:
+                return  # chỉ gọi tên: board mở mic và báo VOICE START
+            self.events &= {b"REFRESH"}
+            try:
+                self.worker.send(op="text", words=self.hints(current))  # nghe lại, lần này có gợi ý tên phiên
+                again = self.wait_reply(tick, time.time() + 20)
+                if again is None:
+                    return
+                rest = wake.called(again["text"], fold, sound) or rest
+            except (RuntimeError, TimeoutError) as e:
+                print("[gọi tên]", e, flush=True)  # vẫn còn câu nghe lần đầu
+            self.reply(board, tick, rest, answer(rest, *current()), answer("Mavis " + rest, *current()))
+        except TimeoutError as e:
+            print("[gọi tên]", e, flush=True)
+        finally:
+            self.ear.rest()
+
+    def reply(self, board, tick, heard, *answers):
+        """Hiện chữ rồi đọc. Có nhiều cách hiểu thì lấy cách đầu tiên hiểu được."""
+        ok, text, spoken = next((a for a in answers if a[0]), answers[0])
         board.write(mavis.encode("V", int(ok), mavis.clean(heard, 60), mavis.clean(text, 150)).encode("utf-8"))
         try:
             self.speak(board, tick, spoken)
         except (RuntimeError, TimeoutError) as e:  # chữ đã hiện, thiếu tiếng cũng không sao
             print("[đọc]", e, flush=True)
         return heard, text
+
+    @staticmethod
+    def hints(current):
+        names = [s["name"][:30] for s in current()[0][:8]]
+        return {lang: ", ".join(dict.fromkeys(names + more)) for lang, more in HINTS.items()}
+
+    def converse(self, board, tick, current, timeout=40):
+        """Từ lúc board báo VOICE START tới lúc gửi câu trả lời. tick() giữ màn hình cập nhật; current() -> (items, usage)."""
+        self.attach(board)
+        self.events &= {b"REFRESH"}
+        try:
+            heard = self.listen(board, tick, self.hints(current), time.time() + timeout)
+            if heard is None:
+                return None  # cậu đã hủy
+            result = answer(heard, *current())
+        except (RuntimeError, TimeoutError) as e:
+            print("[giọng nói]", e, flush=True)
+            self.worker.stop()
+            heard, result = "", (False, *butler.BROKEN)
+        self.ear.rest()
+        return self.reply(board, tick, heard, result)
 
     @property
     def again(self):
@@ -197,29 +244,30 @@ class Voice:
             tick()
         return True
 
-    def listen(self, board, tick, names, deadline):
+    def wait_reply(self, tick, deadline):
+        """Trả lời cho lệnh mới nhất gửi bộ nhận giọng; None nếu cậu hủy."""
+        while time.time() < deadline:
+            tick()
+            self.link.lines()
+            if b"VOICE CANCEL" in self.events:
+                return None
+            try:
+                r = self.worker.replies.get(timeout=0.03)
+            except queue.Empty:
+                continue
+            if r["id"] not in (None, self.worker.last):
+                continue  # trả lời cho lần nói trước đã hủy
+            if "error" in r:
+                raise RuntimeError(r["error"])
+            return r
+        raise TimeoutError("bộ nhận giọng trả lời quá lâu")
+
+    def listen(self, board, tick, words, deadline):
         if not PYTHON.exists() or not MODEL.exists():
             raise RuntimeError("chưa cài bộ nhận giọng trong .voice")
         events, link = self.events, self.link
         self.worker.start()
         got, sent, busy, began = 0, False, False, time.time()
-
-        def wait_reply():
-            while time.time() < deadline:
-                tick()
-                link.lines()
-                if b"VOICE CANCEL" in events:
-                    return None
-                try:
-                    r = self.worker.replies.get(timeout=0.03)
-                except queue.Empty:
-                    continue
-                if r["id"] not in (None, self.worker.last):
-                    continue  # trả lời cho lần nói trước đã hủy
-                if "error" in r:
-                    raise RuntimeError(r["error"])
-                return r
-            raise TimeoutError("bộ nhận giọng trả lời quá lâu")
 
         while True:
             ended = b"VOICE END" in events
@@ -227,7 +275,7 @@ class Voice:
             got += len(data) // 2
             self.worker.send(data, op="audio", reset=not sent, n=len(data))
             sent = True
-            r = wait_reply()
+            r = self.wait_reply(tick, deadline)
             if r is None:
                 return None
             if ended:
@@ -242,8 +290,7 @@ class Voice:
                 tick()
                 link.lines()
                 time.sleep(0.02)
-        words = {lang: ", ".join(dict.fromkeys([n[:30] for n in names[:8]] + more)) for lang, more in HINTS.items()}
         self.worker.send(op="text", words=words)
-        r = wait_reply()
+        r = self.wait_reply(tick, deadline)
         self.worker.used = time.time()
         return r and r["text"]

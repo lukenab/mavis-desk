@@ -63,12 +63,8 @@ void pollRaw() {
   }
 }
 
-// CLIP <từ mẫu> <số mẫu> <crc32 hex>\n rồi PCM 16 bit thô, tối đa 1 giây; sai CRC thì máy tính xin lại
-void sendClip(size_t from) {
-  size_t samples;
-  const int16_t* pcm = audio::clip(samples);
-  samples = from < samples ? min<size_t>(samples - from, audio::MIC_RATE) : 0;
-  const uint8_t* p = (const uint8_t*)(pcm + from);
+void sendPcm(size_t from, const int16_t* pcm, size_t samples) {
+  const uint8_t* p = (const uint8_t*)pcm;
   const size_t bytes = samples * 2;
   Serial.setTxTimeoutMs(200);
   Serial.printf("CLIP %u %u %08x\n", (unsigned)from, (unsigned)samples, (unsigned)esp_rom_crc32_le(0, p, bytes));
@@ -79,6 +75,23 @@ void sendClip(size_t from) {
   }
   Serial.setTxTimeoutMs(5);
   send("\n");
+}
+
+// Tiếng từ mic luôn mở, cùng dạng CLIP; DEAF = đang tắt hoặc tạm không nghe
+void sendOverheard(size_t from) {
+  static int16_t* buf = (int16_t*)ps_malloc(audio::MIC_RATE * sizeof(int16_t));
+  voice::keepEar();
+  if (!buf || !voice::earOpen()) return send("DEAF\n");
+  const size_t n = audio::overheard(from, buf, audio::MIC_RATE);
+  sendPcm(from, buf, n);
+}
+
+// CLIP <từ mẫu> <số mẫu> <crc32 hex>\n rồi PCM 16 bit thô, tối đa 1 giây; sai CRC thì máy tính xin lại
+void sendClip(size_t from) {
+  size_t samples;
+  const int16_t* pcm = audio::clip(samples);
+  samples = from < samples ? min<size_t>(samples - from, audio::MIC_RATE) : 0;
+  sendPcm(from, pcm + from, samples);
 }
 
 void handle(char* s) {
@@ -98,6 +111,12 @@ void handle(char* s) {
     send(recAnnounce ? "REC OK\n" : "REC BUSY\n");
   } else if (!strcmp(f[0], "PEEK") && n >= 2) {
     sendClip(strtoul(f[1], nullptr, 10));
+  } else if (!strcmp(f[0], "HEAR") && n >= 2) {
+    sendOverheard(strtoul(f[1], nullptr, 10));
+  } else if (!strcmp(f[0], "CALL") && n >= 2) {  // nghe thấy tên. 0: mở mic nghe câu hỏi; 1: đã có câu hỏi
+    ui::goHome();
+    send((f[1][0] == '1' ? voice::think() : voice::state() != voice::LISTEN && voice::state() != voice::THINK && voice::start())
+             ? "CALL OK\n" : "CALL NO\n");
   } else if (!strcmp(f[0], "TALK")) {  // như chạm linh vật, để thử từ máy tính
     if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || !voice::start()) send("TALK BUSY\n");
   } else if (!strcmp(f[0], "STOP")) {

@@ -30,6 +30,11 @@ volatile bool recBusy = false, recStop = false;
 volatile float level = 0;
 TaskHandle_t recTask = nullptr;
 
+constexpr size_t RING = MIC_RATE * MIC_MAX_SECONDS;
+int16_t* ring = nullptr;  // PSRAM
+volatile uint32_t ringTotal = 0, ringFrom = 0;
+volatile bool monOn = false, monLive = false;
+
 constexpr Sound SND_SAY = SND_COUNT;
 constexpr float SAY_PEAK = 0.8f;
 constexpr uint32_t SAY_STALL_MS = 3000;  // máy tính ngừng gửi giữa chừng
@@ -143,11 +148,30 @@ void task(void*) {
     if (r.sound == SND_SAY) sayBusy = false;
   }
 }
+void overhear(int16_t* buf, size_t bytes) {
+  size_t got;
+  for (int i = 0; i < 6; i++) i2s_read(PORT, buf, bytes, &got, portMAX_DELAY);
+  ringFrom = ringTotal;
+  monLive = true;
+  while (monOn && !recBusy) {
+    i2s_read(PORT, buf, bytes, &got, portMAX_DELAY);
+    uint32_t n = ringTotal;
+    for (size_t k = 0; k + 1 < got / 2; k += 2) ring[n++ % RING] = buf[k];
+    ringTotal = n;
+  }
+  monLive = false;
+  ringFrom = ringTotal;  // nghe xong là bỏ, không giữ lại tiếng cũ
+}
+
 void recorder(void*) {
   static int16_t buf[512];  // 256 mẫu stereo
   size_t got;
   while (true) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (!recBusy && !monOn) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (!recBusy) {
+      if (monOn) overhear(buf, sizeof(buf));
+      continue;
+    }
     for (int i = 0; i < 6; i++) i2s_read(PORT, buf, sizeof(buf), &got, portMAX_DELAY);  // bỏ tiếng cũ còn trong DMA
     size_t n = 0;
     while (n < clipWant && !recStop) {
@@ -174,6 +198,7 @@ bool init() {
   queue = xQueueCreate(2, sizeof(Request));
   if (queue && xTaskCreatePinnedToCore(task, "audio", 4096, nullptr, 5, nullptr, 0) != pdPASS) queue = nullptr;
   clipBuf = (int16_t*)ps_malloc(MIC_RATE * MIC_MAX_SECONDS * sizeof(int16_t));
+  ring = (int16_t*)ps_malloc(RING * sizeof(int16_t));
   if (clipBuf) xTaskCreatePinnedToCore(recorder, "mic", 4096, nullptr, 6, &recTask, 0);
   sayBuf = (int16_t*)ps_malloc(SAY_MAX * sizeof(int16_t));
   return queue;
@@ -189,6 +214,21 @@ bool record(int seconds) {
   return true;
 }
 bool recording() { return recBusy; }
+
+void monitor(bool on) {
+  if (on == monOn || !recTask || !ring) return;
+  monOn = on;
+  if (on) xTaskNotifyGive(recTask);
+}
+bool monitoring() { return monLive; }
+size_t overheard(size_t& from, int16_t* out, size_t max) {
+  const uint32_t total = ringTotal, room = RING - MIC_RATE;  // chừa 1 giây đang được ghi đè
+  const uint32_t oldest = total - min<uint32_t>(total - ringFrom, room);
+  if (from < oldest || from > total) from = oldest;
+  const size_t n = min<size_t>(total - from, max);
+  for (size_t i = 0; i < n; i++) out[i] = ring[(from + i) % RING];
+  return n;
+}
 const int16_t* clip(size_t& samples) {
   samples = clipLen;
   return clipBuf;
@@ -213,6 +253,7 @@ size_t sayReceived() { return sayLen; }
 void sayCommit(size_t samples) { sayLen = min<size_t>(samples, (size_t)sayTotal); }
 void sayStop() { sayQuit = true; }
 bool saying() { return sayBusy && !sayQuit; }
+bool sayActive() { return sayBusy; }
 float sayLevel() { return sayLvl; }
 
 void play(Sound s, uint8_t volume) {

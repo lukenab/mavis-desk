@@ -9,6 +9,7 @@ from unittest import mock
 
 import mavis
 import voice
+import wake
 
 
 def job(name, state=mavis.BUSY, **k):
@@ -109,6 +110,7 @@ class FakeBoard:
         self.pcm, self.out, self.written, self.corrupt = b"\1\0" * samples, b"", b"", corrupt
         self.peeks, self.cancel_after = 0, cancel_after
         self.muted, self.damage, self.hush_at, self.heard = muted, damage, hush_at, b""
+        self.said = []
 
     in_waiting = property(lambda s: len(s.out))
 
@@ -121,6 +123,12 @@ class FakeBoard:
 
     def write(self, data):
         self.written += data
+        if data.startswith(b"HEAR"):
+            at = int(data.split()[1])
+            part, self.said = (self.said[0], self.said[1:]) if self.said else (b"", [])
+            self.out += b"DEAF\n" if part is None else b"CLIP %d %d %08x\n" % (at, len(part) // 2, zlib.crc32(part)) + part + b"\n"
+        if data.startswith(b"CALL"):
+            self.out += b"CALL OK\n" + (b"VOICE START\n" if data == b"CALL\t0\n" else b"")
         if data.startswith(b"SAY"):
             self.out += b"SAY NO\n" if self.muted else b"SAY OK\n"
         if data.startswith(b"W\t"):
@@ -199,6 +207,53 @@ class Conversation(unittest.TestCase):
         v, _, _ = self.talk(board, *ask, say=pcm)
         self.assertTrue(len(board.heard) == 16000 and v.again)  # chạm giữa chừng rồi hỏi câu mới
         self.assertIn("V\t1", self.talk(FakeBoard(9000), *ask)[2])  # mất mạng: vẫn có chữ
+
+
+
+class Calling(unittest.TestCase):
+    def test_name(self):
+        for heard, rest in (("Mavis, what is Nexus doing?", "what is Nexus doing"), ("Hey Mavis.", ""), ("Marvis ơi", ""),
+                            ("Mavis ơi, còn bao nhiêu hạn mức?", "còn bao nhiêu hạn mức"), ("Ma vít còn bao nhiêu hạn mức", "còn bao nhiêu hạn mức"),
+                            ("What is Nexus doing?", None), ("I told Mavis to do it", None), ("Mà vì sao lại thế", None),
+                            ("Maybe later", None), ("Mai mình họp nhóm nhé", None), ("Movies are fun", None), ("Thank you.", None),
+                            ("Mình đi ăn", None), ("Máy tính chậm quá", None), ("Mắc quá", None), ("Mavis", ""), ("", None)):
+            self.assertEqual(wake.called(heard, voice.fold, voice.sound), rest, heard)
+
+    def hear(self, said, *replies, polls=12):
+        v, board = voice.Voice(), FakeBoard(0, muted=True)
+        v.worker = v.ear.worker = FakeWorker(*replies)
+        board.said = said
+        v.attach(board)
+        with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), \
+             mock.patch.object(voice, "MODEL", mock.Mock(exists=lambda: True)), \
+             mock.patch.object(voice.speech, "KEY_FILE", mock.Mock(exists=lambda: True)), \
+             mock.patch.object(wake, "POLL", 0):
+            for _ in range(polls):
+                v.overhear(board, lambda: None, lambda: (ITEMS, usage()))
+        return v, board.written.decode(errors="replace")
+
+    def test_whole_question_after_name(self):
+        part = bytes(8000)
+        _, sent = self.hear([part] * 3, dict(speech=True, tail=.1), dict(speech=True, tail=.9),
+                            dict(text="Mavis, what is Nesos doing?"), dict(text="Mavis, what is Nexus doing?"))
+        self.assertIn("CALL\t1\n", sent)
+        self.assertIn("V\t1\twhat is Nexus doing\tNexus is running its tests, sir.", sent)
+        self.assertEqual(sent.count("CALL"), 1)
+        _, sent = self.hear([part], dict(speech=True, tail=.9), dict(text="Mavis sao rồi?"), dict(text="Mavis sao rồi?"))
+        self.assertRegex(sent, "V\t1\t.*Mavis (is done|has finished), sir")  # phiên cũng tên Mavis
+
+    def test_name_alone_opens_mic(self):
+        v, sent = self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text="Mavis!"))
+        self.assertTrue("CALL\t0\n" in sent and "V\t" not in sent and v.again)
+
+    def test_other_talk_is_ignored(self):
+        v, sent = self.hear([bytes(8000)] * 2, dict(speech=True, tail=.9), dict(text="Mai họp nhóm nhé"))
+        self.assertTrue("CALL" not in sent and v.ear.buf == bytes(8000))
+        v, sent = self.hear([bytes(32000)] * 12, *[dict(speech=True, tail=.1)] * 10, dict(speech=True, tail=.9), polls=22)
+        self.assertNotIn("text", [c["op"] for c, _ in v.worker.cmds])  # nói liền quá 9 giây: không nhận chữ
+        self.assertLess(max(n for _, n in v.worker.cmds), 9 * 32000 + 32001)
+        v, sent = self.hear([bytes(8000), None], dict(speech=True, tail=.1))
+        self.assertEqual(v.ear.buf, b"")  # board tắt nghe: bỏ tiếng đang giữ
 
 
 if __name__ == "__main__":

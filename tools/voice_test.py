@@ -1,6 +1,7 @@
 """Bài đọc thử: đo mic của board và Whisper nghe đúng bao nhiêu, mất bao lâu.
 
 Chạy bằng .voice/env/Scripts/python.exe. Đoạn thu nằm ở .voice/test (không vào git, không gửi đi đâu).
+Thêm --wake để thử gọi tên Mavis.
 """
 import json
 import os
@@ -29,6 +30,9 @@ SENTENCES = [
     "Tóm tắt giúp tui các commit hôm nay",
     "Tắt âm báo tới bảy giờ sáng mai",
 ]
+CALLS = ["Mavis", "Hey Mavis", "Mavis, what is Nexus doing?", "Mavis, how much of my limit is left?", "Mavis, what's going on?",
+         "Mavis ơi, còn bao nhiêu hạn mức", "Mavis", "Mavis, does anything need me?",
+         "Maybe we can meet tomorrow", "Mai mình họp nhóm nhé"]  # hai câu cuối không phải là gọi
 
 
 def words(text):
@@ -73,9 +77,33 @@ def main():
     model, device = load_model()
     resume = pause_bridge()
     try:
-        run(model, device, mavis.find_board(), mic)
+        board = mavis.find_board()
+        if board and "--wake" in sys.argv:
+            run_calls(model, board, mic)
+        else:
+            run(model, device, board, mic)
     finally:
         resume()
+
+
+def run_calls(model, board, mic):
+    import wake
+    from voice import fold, sound
+    print(f"\nCó {len(CALLS)} câu. Bấm Enter, thấy NÓI ĐI thì nói, ngồi xa board như bình thường. Gõ q để dừng.\n")
+    right = done = 0
+    for i, ref in enumerate(CALLS, 1):
+        if input(f'[{i}/{len(CALLS)}] "{ref}"  -> Enter: ').strip().lower() == "q":
+            break
+        pcm = np.frombuffer(mic.record(board, 5, lambda: print("    NÓI ĐI (5 giây)...")), dtype="<i2")
+        with wave.open(str(VOICE / f"test/goi-{i}.wav"), "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", ""))
+            w.writeframes(pcm.tobytes())
+        hyp = transcribe(model, pcm)
+        ok = (wake.called(hyp, fold, sound) is not None) == (i <= len(CALLS) - 2)
+        right, done = right + ok, done + 1
+        print(f"    {'ĐÚNG' if ok else 'SAI '}  nghe được: {hyp or '(không nghe thấy gì)'}\n")
+    board.close()
+    print(f"Xong. Đúng {right}/{done}. Cậu quay lại báo tui nhé.")
 
 
 def run(model, device, board, mic):

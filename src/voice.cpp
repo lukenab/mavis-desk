@@ -10,8 +10,9 @@ char heard[200], text[500];
 
 namespace {
 constexpr uint32_t THINK_LIMIT_MS = 45000, ANSWER_MS = 10000, AFTER_SPEECH_MS = 4000;
+constexpr uint32_t EAR_LIMIT_MS = 3000, EAR_AFTER_SPEECH_MS = 300;
 State now = OFF;
-uint32_t changedMs = 0, spokeMs = 0;
+uint32_t changedMs = 0, spokeMs = 0, earMs = 0;
 void go(State s) {
   now = s;
   changedMs = millis();
@@ -28,6 +29,16 @@ bool start() {
   link_usb::send("VOICE START\n");
   return true;
 }
+
+bool think() {
+  if (!link_usb::online() || now == LISTEN || now == THINK) return false;
+  audio::sayStop();
+  go(THINK);
+  return true;
+}
+
+void keepEar() { earMs = millis() | 1; }
+bool earOpen() { return audio::monitoring(); }
 
 void close() {
   if (now == LISTEN || now == THINK) {
@@ -60,7 +71,10 @@ bool canSpeak() {
 }
 
 void poll() {
-  if (audio::saying()) spokeMs = millis();
+  if (audio::sayActive()) spokeMs = millis();
+  // Không nghe lúc đang đọc, để khỏi tự nghe giọng của mình
+  audio::monitor(ui::settings.wake && earMs && millis() - earMs < EAR_LIMIT_MS && now != LISTEN && now != THINK &&
+                 (!spokeMs || millis() - spokeMs > EAR_AFTER_SPEECH_MS));
   if (now == LISTEN && !audio::recording()) {  // hết 10 giây
     go(THINK);
     link_usb::send("VOICE END\n");

@@ -8,6 +8,9 @@ enum State : uint8_t { OFF, LISTEN, THINK, ANSWER };
 State state();
 uint32_t since();  // ms ở trạng thái hiện tại
 bool start();
+bool think();     // máy tính nghe được cả câu qua mic luôn mở, chỉ còn chờ câu trả lời
+void keepEar();   // máy tính vừa xin nghe tiếp
+bool earOpen();   // đang mở mic chờ gọi tên
 void close();     // hủy khi đang nghe hoặc đang chờ, đóng câu trả lời
 void stopMic();   // máy tính báo cậu đã nói xong
 void answer(bool ok, const char* heard, const char* text);

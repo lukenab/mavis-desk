@@ -52,6 +52,23 @@ class Link:
             self.buf = b""
         raise RuntimeError("dữ liệu thu âm bị hỏng khi truyền qua USB")
 
+    def hear(self, start):
+        """(mẫu đầu, PCM) từ mic luôn mở; None nếu board không nghe. Hỏng khi truyền thì coi như không có đoạn đó."""
+        self.board.write(f"HEAR\t{start}\n".encode())
+        head = self.wait((b"CLIP", b"DEAF"), 2).split()
+        if head[0] == b"DEAF":
+            return None
+        at, want, end = int(head[1]), int(head[2]) * 2, time.time() + 1.5
+        while len(self.buf) < want and time.time() < end:
+            self.fill()
+        data = self.buf[:want]
+        if len(data) == want and zlib.crc32(data) == int(head[3], 16):
+            self.buf = self.buf[want:]
+            return at, data
+        self.board.reset_input_buffer()
+        self.buf = b""
+        return 0, b""
+
     def rest(self, start):
         data = b""
         while part := self.peek(start + len(data) // 2):

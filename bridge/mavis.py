@@ -583,7 +583,7 @@ def main():
     usage.start()
     from voice import Voice
     voice = Voice()
-    board, rx, seen, waiting_printed, notes = None, b"", 0, False, []
+    board, seen, waiting_printed, notes = None, 0, False, []
 
     def tick(state={"at": 0}):  # giữ màn hình cập nhật trong lúc cậu nói
         nonlocal items
@@ -601,7 +601,7 @@ def main():
         # Màn hình chỉ hiện tin cuối cùng nên tin "cần cậu" xếp cuối; chưa cắm board thì giữ lại 3 tin
         notes = sorted(notes, key=lambda n: n[0] == "W")[-3:]
         if board is None:
-            board, rx = find_board(args.port), b""
+            board = find_board(args.port)
             if board is None:
                 if not waiting_printed:
                     print("[usb] chưa thấy màn hình, tui sẽ thử lại liên tục...", flush=True)
@@ -609,22 +609,21 @@ def main():
                 time.sleep(3)
                 continue
             waiting_printed = False
+            voice.attach(board)
         try:
             board.write((frame(items, usage) + "".join(map(notice, notes))).encode("utf-8"))
             notes = []
             voice.worker.reap()
-            until, talk = time.time() + 1, False
-            while time.time() < until and not talk:
-                rx = (rx + board.read(1024))[-2048:]
-                *lines, rx = rx.split(b"\n")
-                lines = [line.strip() for line in lines]
-                if b"REFRESH" in lines:
+            until = time.time() + 1
+            while time.time() < until and not voice.again:
+                voice.link.lines()
+                if b"REFRESH" in voice.events:
+                    voice.events.discard(b"REFRESH")
                     usage.refresh()
-                talk = b"VOICE START" in lines
+                voice.overhear(board, tick, lambda: (items, usage))
                 time.sleep(0.03)
-            while talk:
+            while voice.again:
                 voice.converse(board, tick, lambda: (items, usage))
-                rx, talk = voice.link.buf, voice.again
         except OSError as e:  # SerialException là OSError: rút cáp, board khởi động lại
             print("[usb] mất kết nối:", e, flush=True)
             board.close()

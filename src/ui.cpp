@@ -6,7 +6,7 @@
 #include "voice.h"
 
 namespace ui {
-Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true};
+Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true};
 
 namespace {
 constexpr uint16_t rgb(uint32_t c) {
@@ -128,15 +128,26 @@ const Job* findDetail() {
 }
 
 // ---- thành phần ----
+void micIcon(LGFX_Sprite& g, int x, int y, uint16_t c) {
+  g.fillRoundRect(x + 3, y, 5, 9, 2, c);
+  g.drawArc(x + 5, y + 7, 5, 5, 0, 180, c);
+  g.drawFastVLine(x + 5, y + 12, 3, c);
+  g.drawFastHLine(x + 2, y + 15, 7, c);
+}
+
 void header(LGFX_Sprite& g, const char* title) {
   g.fillCircle(13, 16, 4, link_usb::online() ? GREEN : RED);
-  put(g, f15, 24, 7, TEXT, title, 230);
+  put(g, f15, 24, 7, TEXT, title, 220);
   char b[8] = "--:--";
   if (const uint32_t e = nowEpoch()) {
     const uint32_t s = (uint32_t)((int64_t)e + model.tz) % 86400;
     snprintf(b, sizeof(b), "%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60));
   }
   putRight(g, f15, 311, 7, TEXT, b);
+  // Mic: đỏ đang nghe câu hỏi, xanh chờ gọi tên, xám tạm không nghe
+  if (audio::recording()) micIcon(g, 249, 8, RED);
+  else if (voice::earOpen()) micIcon(g, 249, 8, TEAL);
+  else if (settings.wake && voice::state() != voice::OFF) micIcon(g, 249, 8, DIM);
 }
 
 void nav(LGFX_Sprite& g) {
@@ -335,7 +346,8 @@ void drawHome(LGFX_Sprite& g, float t) {
     g.drawRoundRect(8, 30, 92, 92, 14, TEAL);
     g.drawRoundRect(9, 31, 90, 90, 13, TEAL);
   }
-  if (hint) putCenter(g, f12, 54, 107, DIM, "Chạm để nói");
+  if (hint && voice::earOpen()) putCenter(g, f12, 54, 107, TEAL, "Gọi “Mavis”");
+  else if (hint) putCenter(g, f12, 54, 107, DIM, "Chạm để nói");
   const bool speaking = talking && audio::saying();
   if (speaking) speechBars(g, 54, 111);
   mascot(g, 54, speaking ? 62 : agents || hint ? 67 : listening ? 74 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t,
@@ -471,8 +483,7 @@ void drawSetup(LGFX_Sprite& g) {
   if (!audio::ready()) stepTile(g, 1, "Âm lượng", "Lỗi", RED);
   else stepTile(g, 1, "Âm lượng", settings.volume ? b : "Tắt", settings.volume ? TEXT : RED);
   pairTile(g, 2, "Đèn báo", settings.led, "Giọng đọc", settings.speak);
-  snprintf(b, sizeof(b), "Im lúc %dg-%dg", QUIET_FROM, QUIET_TO);
-  buttonTile(g, 3, b, settings.night ? "Bật" : "Tắt", settings.night);
+  pairTile(g, 3, "Im ban đêm", settings.night, "Gọi tên", settings.wake);
   buttonTile(g, 4, "Hướng màn hình", "Lật ngược");
   if (model.five.valid)
     snprintf(b, sizeof(b), "Hạn mức: %s trước",
@@ -496,7 +507,10 @@ void tapSetup(int x, int y) {
       if (dir < 0) settings.led = !settings.led;
       else settings.speak = !settings.speak;
       break;
-    case 3: settings.night = !settings.night; break;
+    case 3:
+      if (dir < 0) settings.night = !settings.night;
+      else settings.wake = !settings.wake;
+      break;
     case 4: settings.rotation = settings.rotation == 1 ? 3 : 1; break;
     default:
       refreshMs = millis() | 1;
@@ -557,6 +571,12 @@ void swipe(int dir) {
   }
   detailId[0] = 0;
   page = constrain(page + dir, 0, PAGE_COUNT - 1);
+}
+
+void goHome() {
+  model.notice.kind = 0;
+  detailId[0] = 0;
+  page = HOME;
 }
 
 void nextPage() {

@@ -248,6 +248,8 @@ class Stop(Exception):
 
 
 class FakeBoard:
+    in_waiting = 1
+
     def __init__(self):
         self.sent, self.parts = [], {1: b"REFR", 2: b"ESH\n"}
 
@@ -270,6 +272,7 @@ class Loop(unittest.TestCase):
                 mock.patch.object(cd.UsagePoller, "start", lambda u: setattr(u, "value", usage) or setattr(u, "fetched", 1)), \
                 mock.patch.object(cd.UsagePoller, "refresh", lambda u: asked.append(1)), \
                 mock.patch.object(cd, "single_instance", return_value=True), \
+                mock.patch("voice.MODEL", mock.Mock(exists=lambda: False)), \
                 mock.patch("sys.argv", ["x"]):
             self.assertRaises(Stop, cd.main)
         self.assertEqual(asked, [1])

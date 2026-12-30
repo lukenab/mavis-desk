@@ -17,9 +17,9 @@
 - **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state
-- **Voice questions (optional)**: tap the mascot and ask in English or Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used. Answers appear in English, in the manner of a butler.
+- **Voice questions (optional)**: say "Mavis" followed by your question, or tap the mascot, and ask in English or Vietnamese about your limits, running sessions, or one session by name. Speech is recognized on your PC and no Claude tokens are used. Answers appear in English, in the manner of a butler.
 - **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
-- **Touch settings**: brightness, volume, LED, spoken answers, quiet hours, screen flip, and usage refresh
+- **Touch settings**: brightness, volume, LED, spoken answers, calling by name, quiet hours, screen flip, and usage refresh
 
 ## Hardware
 
@@ -77,7 +77,7 @@ python -m venv .voice/env
 .voice/env/Scripts/ct2-transformers-converter --model .voice/whisper-turbo --output_dir .voice/whisper-turbo-ct2 --quantization float16 --copy_files tokenizer.json preprocessor_config.json
 ```
 
-The model loads on the first question and is unloaded after 10 minutes without one. `tools/voice_test.py` measures how well the microphone and the model understand you.
+With calling by name ("Gọi tên") on, the model stays loaded and takes about 1 GB of GPU memory. With it off, the model loads on the first question and is unloaded after 10 minutes without one. `tools/voice_test.py` measures how well the microphone and the model understand you; add `--wake` to test calling the name.
 
 ### Spoken answers (optional)
 
@@ -94,6 +94,8 @@ An answer costs about half a credit per character, and repeated sentences are re
 | Action | Result |
 | --- | --- |
 | Tap a tab, swipe sideways, or press BOOT | Change page |
+| Say "Mavis, what is Nexus doing?" | Answers at once |
+| Say "Mavis" | Opens the microphone for a question |
 | Tap the mascot | Ask a question; tap again to cancel, or to stop a spoken answer |
 | Tap a session | Open its details |
 
@@ -107,7 +109,8 @@ An answer costs about half a credit per character, and repeated sentences are re
 ## Privacy and limitations
 
 - Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Otherwise the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
-- The microphone records only after you tap the mascot (the LED turns red). Audio stays in memory on your PC and is not saved, except by `tools/voice_test.py`, which keeps its clips in `.voice/test`.
+- With calling by name on (the default once voice is set up), the microphone is always open and all speech near the board is transcribed on your PC to look for the name. The microphone icon next to the clock is teal while it is open. Sentences without the name are discarded and never logged. Turn it off with "Gọi tên" in settings; the microphone then opens only when you tap the mascot (icon and LED turn red).
+- Audio stays in memory on your PC and is not saved, except by `tools/voice_test.py`, which keeps its clips in `.voice/test`.
 - Session files are an internal Claude Code format and may change in any update.
 - Only Claude Code sessions on this PC appear, not claude.ai chats or cloud sessions.
 - Tested only on Windows 11.

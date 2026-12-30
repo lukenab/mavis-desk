@@ -21,6 +21,7 @@ static void applySettings() {
   prefs.putUChar("vol", ui::settings.volume);
   prefs.putBool("night", ui::settings.night);
   prefs.putBool("speak", ui::settings.speak);
+  prefs.putBool("wake", ui::settings.wake);
 }
 
 static void fatal(const char* msg) {
@@ -127,6 +128,7 @@ void setup() {
   ui::settings.volume = min<uint8_t>(100, prefs.getUChar("vol", DEFAULT_VOLUME));
   ui::settings.night = prefs.getBool("night", true);
   ui::settings.speak = prefs.getBool("speak", true);
+  ui::settings.wake = prefs.getBool("wake", true);
   lcd.setRotation(ui::settings.rotation);
   lcd.fillScreen(0);
   lcd.setBrightness(ui::settings.bright);

@@ -9,6 +9,7 @@ struct Settings {
   uint8_t volume;  // 0..100, 0 = tắt tiếng
   bool night;      // im lặng từ QUIET_FROM tới QUIET_TO
   bool speak;      // đọc câu trả lời thành tiếng
+  bool wake;       // mic luôn mở, chờ gọi "Mavis"
 };
 extern Settings settings;
 
@@ -16,6 +17,7 @@ void init(void (*onSettings)());  // onSettings: áp dụng và lưu cài đặt
 void tap(int x, int y);
 void swipe(int dir);  // +1 trang sau, -1 trang trước
 void nextPage();
+void goHome();  // về trang Chính, đóng thông báo
 void draw(LGFX_Sprite& g, float t);
 bool quietNow();   // đang trong giờ im lặng
 bool attention();  // có phiên đang chờ cậu
