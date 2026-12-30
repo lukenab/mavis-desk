@@ -501,7 +501,9 @@ def frame(items, usage):
         msg += encode("U", f[0], f[1], w[0], w[1], int(now - usage.fetched),
                       *forecast(*f, WINDOWS["five"], usage.fetched), *forecast(*w, WINDOWS["week"], usage.fetched))
     shown = items[:MAX_SESSIONS]
-    msg += encode("B", len(shown), len(items))
+    # Đếm trên mọi phiên, vì board chỉ nhận MAX_SESSIONS phiên đầu
+    msg += encode("B", len(shown), len(items), sum(s["state"] != IDLE for s in items),
+                  sum(s["state"] == WAITING for s in items), sum(len(s["agents"]) for s in items))
     for i, s in enumerate(shown):
         msg += encode("S", i, s["id"], s["state"], s["elapsed"], s["step"], s["total"], clean(s["name"], 60),
                       clean(s["project"], 30), clean(s["activity"], 110), clean(s["model"], 16), len(s["agents"]))

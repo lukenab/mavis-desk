@@ -57,6 +57,11 @@ TEAL='#5DB7C9'
 def home(wait=0,n=0):
     s=S(); s.head('Trợ lý Claude'); s.mas(54,67 if n else 76,wait); s.put(f15,106,36,AMBER if wait else CORAL,'Cần cậu xem' if wait else 'Đang làm việc'); s.put(f12,106,57,TEXT,'Thêm trang đăng nhập cho web',206)
     s.agents(n); s.prog(106,106,206,4,5,CORAL); s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
+def multi():
+    s=S(); s.head('Trợ lý Claude'); s.mas(54,76,0); s.put(f15,106,33,CORAL,'2 phiên đang làm',206)
+    for i,(n,ac,st) in enumerate([('Thêm trang đăng nhập cho web','Sửa LoginPage.tsx','4/5'),('Viết tài liệu API','Đọc openapi.yaml','2/6')]):
+        y=54+i*33; s.rr(106,y+3,3,26,1,CORAL); s.put(f12,115,y,TEXT,n,169); s.R(f12,312,y,DIM,st); s.put(f12,115,y+15,DIM,ac,197)
+    s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
 a=home(0,2); b=S(); b.head('Công việc (4)')
 for i,(n,t,ac,c) in enumerate([('Rà soát lỗi thanh toán của cửa hàng','15p','Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub',AMBER),('Thêm trang đăng nhập cho web','6p','Sửa LoginPage.tsx',CORAL),('Viết tài liệu API','1g05','Đã xong, chờ việc mới',GREEN),('Dọn dẹp cơ sở dữ liệu','2n3g','Đã xong, chờ việc mới',GREEN)]):
     y=34+i*43; b.rr(8,y,304,39,7,CARD); b.rr(8,y,5,39,2,c); b.put(f12,22,y+4,TEXT,n,278-len(t)*7); b.R(f12,304,y+4,DIM,t); b.put(f12,22,y+20,AMBER if c==AMBER else DIM,ac,240 if c==CORAL else 282); c==CORAL and b.R(f12,304,y+20,TEAL,'+2 phụ')
@@ -67,6 +72,6 @@ for i,(n,ac,t) in enumerate([('Tìm chỗ xử lý phiên đăng nhập','Đọc
 e.prog(12,187,296,4,5,CORAL); e.nav(1)
 c=S(); c.head('Cài đặt'); c.step(0,'Độ sáng','78%'); c.step(1,'Âm lượng','60%'); c.but(2,'Đèn báo','Bật',1); c.but(3,'Im lúc 22g-7g','Bật',1); c.but(4,'Hướng màn hình','Lật ngược'); c.but(5,'Hạn mức: 1p trước','Cập nhật'); c.nav(2)
 d=home(1); d.rr(12,48,296,122,10,BG); d.rr(13,49,294,120,10,CARD,AMBER); d.put(f15,26,60,AMBER,'Claude cần cậu'); d.wrap(f12,26,86,268,3,17,TEXT,'Rà soát lỗi thanh toán: Chờ cậu cho phép: Chạy lệnh: Đẩy code lên GitHub'); d.R(f12,296,146,DIM,'Chạm để đóng')
-L=[a,b,e,d,c,home(1)]; o=Image.new('RGB',(2*3*328+8,2*2*248+8),'#6b7280')
+L=[a,b,e,d,c,multi()]; o=Image.new('RGB',(2*3*328+8,2*2*248+8),'#6b7280')
 for i,s in enumerate(L): o.paste(s.i.resize((640,480),0),(8+(i%3)*656,8+(i//3)*496))
 o.save(sys.argv[1])

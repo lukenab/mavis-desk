@@ -11,6 +11,7 @@
 - **Usage limits**: 5-hour and weekly usage, with time left until each reset. The white marker shows how much of the window has passed; if the bar is ahead of it, you are using your limit faster than an even pace.
 - **Forecast**: at your average pace since the window started, when each limit will run out, or that you have enough until it resets. The dim part of the bar shows the projected usage at reset. This is an estimate, and it needs the first 5% of a window before it appears.
 - **Current work**: up to four Claude Code sessions with their state, current action, and plan progress
+- **Several sessions at once**: the home page lists two active sessions and counts them all; the jobs page shows up to four
 - **Sub agents**: how many are running, shown as small helpers under the mascot; open a session to see what up to three of them are doing
 - **Background commands**: a session stays "working" until its background commands finish. Dev servers, and commands that run over 10 minutes without new output, are not counted.
 - **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.

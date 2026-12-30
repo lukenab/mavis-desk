@@ -11,6 +11,7 @@ size_t len = 0;
 bool overflow = false;
 Job incoming[MAX_JOBS];  // gom đủ gói rồi mới thay, tránh màn hình hiện nửa cũ nửa mới
 int inCount = 0, inTotal = 0;
+int inActive = 0, inWaiting = 0, inAgents = 0;
 
 void copy(char* dst, size_t n, const char* src) {
   if (strlcpy(dst, src, n) >= n) {  // cắt trúng giữa ký tự UTF-8 thì bỏ byte thừa
@@ -49,6 +50,9 @@ void handle(char* s) {
   } else if (!strcmp(f[0], "B") && n >= 3) {
     inCount = constrain(atoi(f[1]), 0, MAX_JOBS);
     inTotal = atoi(f[2]);
+    inActive = n >= 6 ? atoi(f[3]) : 0;
+    inWaiting = n >= 6 ? atoi(f[4]) : 0;
+    inAgents = n >= 6 ? atoi(f[5]) : 0;
     memset(incoming, 0, sizeof(incoming));
   } else if (!strcmp(f[0], "S") && n >= 11) {
     const int i = atoi(f[1]);
@@ -75,6 +79,9 @@ void handle(char* s) {
     memcpy(model.jobs, incoming, sizeof(incoming));
     model.jobCount = inCount;
     model.jobTotal = inTotal;
+    model.active = inActive;
+    model.waiting = inWaiting;
+    model.agents = inAgents;
     model.rxMs = millis() | 1;
   } else if (!strcmp(f[0], "N") && n >= 4) {
     model.notice.kind = f[1][0];

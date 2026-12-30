@@ -180,6 +180,13 @@ class Jobs(unittest.TestCase):
             time.sleep(0.01)
             self.assertEqual(look(), idle)
 
+    def test_counts_cover_hidden_sessions(self):
+        job = lambda state, agents=0: dict(id="x", state=state, elapsed=1, step=0, total=0, name="n", project="p",
+                                           activity="a", model="m", agents=[dict(name="n", activity="a", elapsed=1)] * agents)
+        items = [job(cd.WAITING)] + [job(cd.BUSY, 1)] * 5 + [job(cd.IDLE)] * 2
+        usage = type("U", (), {"value": None, "fetched": 0})
+        self.assertIn("B\t4\t8\t6\t1\t5\n", cd.frame(items, usage))
+
     def test_server_pattern(self):
         for c in ("npm run dev", "npx vite", "cd x && next dev -p 3000", "python -m http.server", "tsc --watch", "yarn start"):
             self.assertTrue(cd.SERVER.search(c), c)

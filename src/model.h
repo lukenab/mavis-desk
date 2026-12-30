@@ -42,6 +42,7 @@ constexpr int MAX_JOBS = 4;
 struct Model {
   Job jobs[MAX_JOBS];
   int jobCount, jobTotal;
+  int active, waiting, agents;  // đếm trên mọi phiên, kể cả phiên không gửi sang
   Usage five, week;
   uint32_t usageAge, usageMs;
   uint32_t epoch, epochMs;

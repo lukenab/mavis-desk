@@ -270,18 +270,37 @@ String speech() {
   } else if (speechIdx % 3 == 2) {
     snprintf(b, sizeof(b), "Khung 5 giờ còn %d%%, tuần này còn %d%%.", l5, lw);
   } else {
-    int busy = 0;
-    for (int i = 0; i < model.jobCount; i++) busy += model.jobs[i].state != JOB_IDLE;
-    snprintf(b, sizeof(b), "Có %d phiên đang mở, %d phiên đang chạy.", model.jobTotal, busy);
+    snprintf(b, sizeof(b), "Có %d phiên đang mở, %d phiên đang chạy.", model.jobTotal, model.active);
   }
   return b;
+}
+
+// Từ 2 phiên đang chạy: mỗi phiên một dòng tên và một dòng việc đang làm
+void activeJobs(LGFX_Sprite& g, int x, int w) {
+  char b[48];
+  if (model.waiting) snprintf(b, sizeof(b), "%d phiên cần cậu", model.waiting);
+  else snprintf(b, sizeof(b), "%d phiên đang làm", model.active);
+  put(g, f15, x, 33, stateColor(model.waiting ? JOB_WAITING : JOB_BUSY), b, w);
+  for (int i = 0; i < 2; i++) {
+    const Job& j = model.jobs[i];
+    const int y = 54 + i * 33;
+    int room = w - 9;
+    g.fillRoundRect(x, y + 3, 3, 26, 1, stateColor(j.state));
+    if (j.total > 0) {
+      snprintf(b, sizeof(b), "%d/%d", j.step, j.total);
+      putRight(g, f12, x + w, y, DIM, b);
+      room -= (glyphs(b) + 1) * f12.adv;
+    }
+    put(g, f12, x + 9, y, TEXT, j.name, room);
+    put(g, f12, x + 9, y + 15, j.state == JOB_WAITING ? AMBER : DIM, j.activity, w - 9);
+  }
 }
 
 void drawHome(LGFX_Sprite& g, float t) {
   header(g, "Trợ lý Claude");
   const bool on = link_usb::online();
   const Job* j = model.jobCount ? &model.jobs[0] : nullptr;
-  const int agents = on && j ? j->agentCount : 0;
+  const int agents = on ? model.agents : 0;
   if (agents) miniMascots(g, 54, 107, agents, t);
   mascot(g, 54, agents ? 67 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t);
   constexpr int X = 106, TW = 206;
@@ -295,6 +314,8 @@ void drawHome(LGFX_Sprite& g, float t) {
   } else if (!j) {
     put(g, f15, X, 42, GREEN, "Đang rảnh", TW);
     wrap(g, f12, X, 66, TW, 3, 16, DIM, "Chưa có phiên Claude nào đang mở.");
+  } else if (model.active > 1 && model.jobCount > 1) {
+    activeJobs(g, X, TW);
   } else {
     put(g, f15, X, 36, stateColor(j->state), stateName(j->state), TW);
     put(g, f12, X, 57, TEXT, j->name, TW);
