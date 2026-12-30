@@ -172,8 +172,9 @@ void progress(LGFX_Sprite& g, int x, int y, int w, const Job& j) {
 }
 
 // Linh vật: nét mặt đổi theo trạng thái
-// mood: JobState, 3 = mất kết nối; mouth: độ mở miệng khi đang đọc 0..1, -1 = không đọc
-void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t, float mouth = -1) {
+// mood: JobState, 3 = mất kết nối; mouth: độ mở miệng khi đang đọc 0..1, -1 = không đọc;
+// awake: đang trò chuyện nên mở mắt dù không có việc
+void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t, float mouth = -1, bool awake = false) {
   const uint16_t body = mood == 3 ? DIM : mood == JOB_WAITING ? AMBER : CORAL;
   const int bob = mood == 3 ? 0 : (int)roundf(sinf(t * (mood == JOB_IDLE ? 1.5f : 4.f)) * 2.f);
   cy += bob;
@@ -190,7 +191,7 @@ void mascot(LGFX_Sprite& g, int cx, int cy, int mood, float t, float mouth = -1)
     if (mood == 3) {
       g.drawWideLine(ex - 4, ey - 4, ex + 4, ey + 4, 1.5f, DARK);
       g.drawWideLine(ex - 4, ey + 4, ex + 4, ey - 4, 1.5f, DARK);
-    } else if (mood == JOB_IDLE || blink) {
+    } else if ((mood == JOB_IDLE && !awake) || blink) {
       g.fillRoundRect(ex - 5, ey, 11, 3, 1, DARK);
     } else {
       g.fillRoundRect(ex - 4, ey - 7, 8, mood == JOB_WAITING ? 16 : 13, 4, DARK);
@@ -351,7 +352,7 @@ void drawHome(LGFX_Sprite& g, float t) {
   const bool speaking = talking && audio::saying();
   if (speaking) speechBars(g, 54, 111);
   mascot(g, 54, speaking ? 62 : agents || hint ? 67 : listening ? 74 : 76, !on ? 3 : j ? j->state : JOB_IDLE, t,
-         speaking ? audio::sayLevel() : -1);
+         speaking ? audio::sayLevel() : -1, talking);
   constexpr int X = 106, TW = 206;
   if (talking) {
     drawVoice(g, X, TW);
