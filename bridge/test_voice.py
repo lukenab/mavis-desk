@@ -175,6 +175,22 @@ class FakeBoard:
                 self.out += b"VOICE CANCEL\n"
 
 
+class FakeBrain:
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def start(self): pass
+
+    def ask(self, question, cancelled):
+        self.asked.append(question)
+        if cancelled():
+            return None
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
 class FakeWorker:
     def __init__(self, *replies):
         self.todo, self.replies, self.last, self.used, self.cmds, self.stopped = list(replies), queue.Queue(), 0, 0, [], False
@@ -191,14 +207,14 @@ class FakeWorker:
 
 
 class Conversation(unittest.TestCase):
-    def talk(self, board, *replies, say=RuntimeError("mất mạng")):
+    def talk(self, board, *replies, say=RuntimeError("mất mạng"), brain=(), used=62):
         v = voice.Voice()
-        v.worker = FakeWorker(*replies)
+        v.worker, v.brain = FakeWorker(*replies), FakeBrain(*brain)
         with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), \
              mock.patch.object(voice, "MODEL", mock.Mock(exists=lambda: True)), \
              mock.patch.object(voice.speech, "KEY_FILE", mock.Mock(exists=lambda: True)), \
              mock.patch.object(voice.speech, "say", side_effect=[say]) as self.made:
-            r = v.converse(board, lambda: None, lambda: (ITEMS, usage()), timeout=3)
+            r = v.converse(board, lambda: None, lambda: (ITEMS, usage(used)), timeout=3)
         return v, r, board.written.decode(errors="replace")
 
     def test_stops_after_pause_and_answers(self):
@@ -216,6 +232,19 @@ class Conversation(unittest.TestCase):
         self.assertTrue(r is None and "V\t" not in sent)
         v, r, sent = self.talk(FakeBoard(9000), dict(error="hết bộ nhớ"))
         self.assertTrue(v.worker.stopped and "V\t0\t\tMy hearing failed" in sent)
+
+    def test_asks_haiku_only_when_needed(self):
+        def ask(text, *brain, **kw):
+            v, r, sent = self.talk(FakeBoard(9000), dict(speech=True, tail=1.0), dict(text=text), brain=brain, **kw)
+            return v.brain.asked, sent
+        asked, sent = ask("Thủ đô của Úc là gì?", "Canberra, sir.")
+        self.assertEqual(asked, ["Thủ đô của Úc là gì?"])
+        self.assertIn("V\t1\tThủ đô của Úc là gì?\tCanberra, sir.", sent)
+        for q in ("Nexus đang làm gì", "Còn bao nhiêu hạn mức", "What time is it?", "Uh.", ""):
+            self.assertEqual(ask(q)[0], [], q)
+        self.assertIn("V\t0\tTell me a joke\tI cannot reach Claude", ask("Tell me a joke", TimeoutError("lâu"))[1])
+        asked, sent = ask("Tell me a joke", used=91)
+        self.assertTrue(asked == [] and "saving your limit" in sent, sent)
 
     def test_reads_answer_aloud(self):
         pcm = bytes(range(256)) * 200  # 51200 byte = 4 đoạn, đoạn cuối lẻ
@@ -246,6 +275,7 @@ class Calling(unittest.TestCase):
     def hear(self, said, *replies, polls=12, **board):
         v, board = voice.Voice(), FakeBoard(0, **(board or dict(muted=True)))
         v.worker = v.ear.worker = FakeWorker(*replies)
+        v.brain = self.brain = FakeBrain("Canberra, sir.")
         board.said = said
         v.attach(board)
         with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), \

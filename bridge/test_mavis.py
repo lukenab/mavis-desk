@@ -194,7 +194,7 @@ class Jobs(unittest.TestCase):
             self.assertFalse(cd.SERVER.search(c), c)
 
     def test_skips(self):
-        for kw in ({"entrypoint": "sdk-cli"}, {"pid": 99999999}, {"kind": "bg"}):
+        for kw in ({"entrypoint": "sdk-cli"}, {"pid": 99999999}, {"kind": "bg"}, {"cwd": str(cd.WORK)}):
             self.session(**kw)
             self.assertEqual(cd.Sessions(self.root).read(), [])
 

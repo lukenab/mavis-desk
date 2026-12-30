@@ -166,5 +166,9 @@ SILENCE = same("I heard nothing, sir.")
 BROKEN = same("My hearing failed, sir. Do try again.")
 
 
+UNREACHABLE = same("I cannot reach Claude, sir.")
+SAVING = same("I am saving your limit, sir.")
+
+
 def refuse():
     return same(choice(("Beyond me for now, sir.", "Not within my powers yet, sir.")))

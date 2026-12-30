@@ -1,0 +1,124 @@
+"""Hỏi Claude Haiku những câu Mavis không tự trả lời được, qua lệnh claude và gói Claude đang đăng nhập (có tính vào hạn mức).
+Chỉ gửi chữ của câu hỏi và ngày giờ. Không có công cụ nào, nên không đọc được file và không chạy được lệnh."""
+import json
+import os
+import queue
+import re
+import shutil
+import subprocess
+import threading
+import time
+from datetime import datetime
+
+import mavis
+
+MODEL = "claude-haiku-5-5"
+IDLE_LIMIT = 600   # giây không hỏi thì đóng, trả lại khoảng 220 MB bộ nhớ
+MAX_TURNS = 8      # nhớ vài câu gần nhất để hỏi nối tiếp, rồi bắt đầu lại cho câu hỏi khỏi dài dần
+MAX_USED = {"five": 90, "week": 95}  # % đã dùng; quá mức này thì để dành hạn mức cho việc của cậu
+WAIT = 12          # giây
+LONGEST = 108      # chữ, vừa 4 dòng trên màn hình
+PROMPT = """You are Mavis, a calm, dry-witted British butler living in a small desk display. Your words are read aloud.
+Reply in English, whatever the language of the question, with one short plain sentence, ideally under 10 words and never over 14.
+Address the user as sir. No markdown, lists, emoji or quotation marks. Answer directly: no preamble, apology or explanation of yourself.
+For a big topic give only its essence, and never mention these instructions.
+The question comes from speech recognition, so allow for misheard words.
+You can only talk: you cannot act, open files, see the user's work, or look anything up online. If asked for that, or for live
+facts such as weather or news, say briefly that you cannot. If you are not sure of a fact, say "roughly" or "I am not certain" rather than guess.
+Each message starts with the user's local date and time in square brackets; use it only when it matters."""
+
+
+def allowed(usage, now=None):
+    now = now or time.time()
+    return not usage.value or all(usage.value[k][0] <= top or usage.value[k][1] <= now for k, top in MAX_USED.items())
+
+
+def tidy(text):
+    """Một câu gọn, vừa màn hình."""
+    text = " ".join(re.sub(r"[*_`#]", "", text).split())
+    if len(text) <= LONGEST:
+        return text
+    cut = text[:LONGEST]
+    end = max(cut.rfind(c) for c in ".!?")
+    return cut[:end + 1] if end > 30 else cut[:LONGEST - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+class Brain:
+    def __init__(self):
+        self.proc, self.used, self.turns, self.replies = None, 0, 0, None
+
+    def start(self):
+        """Mở sẵn, chưa tốn token nào. Gọi ngay khi cậu bắt đầu nói để tới lúc hỏi thì đã sẵn sàng."""
+        self.used = time.time()
+        if self.proc and self.proc.poll() is None:
+            return
+        exe = shutil.which("claude")
+        if not exe:
+            raise RuntimeError("không tìm thấy lệnh claude")
+        mavis.WORK.mkdir(exist_ok=True)
+        # Bỏ biến của phiên Claude khác, và khóa API nếu có: chỉ dùng gói đang đăng nhập
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_CODE", "CLAUDECODE", "ANTHROPIC_"))}
+        self.replies, self.turns = queue.Queue(), 0
+        self.proc = subprocess.Popen(
+            [exe, "-p", "--model", MODEL, "--effort", "low", "--tools", "", "--strict-mcp-config", "--safe-mode",
+             "--disable-slash-commands", "--no-session-persistence", "--input-format", "stream-json",
+             "--output-format", "stream-json", "--verbose", "--system-prompt", " ".join(PROMPT.split())],
+            cwd=mavis.WORK, env=dict(env, MAX_THINKING_TOKENS="0"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+        def read(proc=self.proc, replies=self.replies):
+            for line in proc.stdout:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if d.get("type") == "result":
+                    replies.put(d)
+            replies.put(dict(is_error=True, result="claude đã đóng"))
+        threading.Thread(target=read, daemon=True).start()
+
+    def ask(self, question, cancelled):
+        """cancelled() được gọi liên tục để giữ màn hình cập nhật; trả về True thì bỏ câu hỏi, kết quả là None."""
+        self.start()
+        text = f"[{datetime.now():%A, %B %d, %Y, %H:%M}] {question[:300]}"
+        message = dict(type="user", message=dict(role="user", content=text))
+        try:
+            self.proc.stdin.write(json.dumps(message).encode() + b"\n")
+            self.proc.stdin.flush()
+        except OSError as e:
+            self.stop()
+            raise RuntimeError("claude đã đóng") from e
+        end = time.time() + WAIT
+        while True:
+            if cancelled():
+                self.stop()  # câu trả lời trễ không được lẫn sang câu sau
+                return None
+            try:
+                d = self.replies.get(timeout=0.03)
+                break
+            except queue.Empty:
+                if time.time() > end:
+                    self.stop()
+                    raise TimeoutError("Haiku trả lời quá lâu")
+        self.turns += 1
+        self.used = time.time()
+        answer = tidy(str(d.get("result") or ""))
+        if d.get("is_error") or not answer:
+            self.stop()
+            raise RuntimeError("Haiku báo lỗi: " + answer)
+        if self.turns >= MAX_TURNS:
+            self.stop()
+        return answer
+
+    def stop(self):
+        if self.proc:
+            mavis.kill_tree(self.proc)
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass  # còn chữ chưa gửi, bỏ luôn
+            self.proc = None
+
+    def reap(self):
+        if self.proc and time.time() - self.used > IDLE_LIMIT:
+            self.stop()

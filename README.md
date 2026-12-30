@@ -17,7 +17,7 @@
 - **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state
-- **Voice questions (optional)**: say "Mavis" followed by your question, or tap the mascot, and ask in English or Vietnamese about your limits, running sessions, one session by name, or the date and time. Speech is recognized on your PC and no Claude tokens are used. Answers appear in English, in the manner of a butler.
+- **Voice questions (optional)**: say "Mavis" followed by your question, or tap the mascot, and ask in English or Vietnamese about your limits, running sessions, one session by name, or the date and time. These are answered on your PC and use no Claude tokens. Any other question goes to Claude Haiku through your signed-in Claude plan: it uses a little of your limit, and stops when less than 10% of the 5-hour or 5% of the weekly window is left. Haiku can only talk; it cannot open files or run commands. Speech is recognized on your PC, so only the text of such a question is sent. Answers appear in English, in the manner of a butler.
 - **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
 - **Touch settings**: brightness, volume, LED, spoken answers, calling by name, quiet hours, screen flip, language (Vietnamese or English), and usage refresh
 
@@ -108,7 +108,8 @@ An answer costs about half a credit per character, and repeated sentences are re
 
 ## Privacy and limitations
 
-- Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Otherwise the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
+- Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Apart from this and the questions below, the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
+- A question Mavis cannot answer from its own data is sent as text to Claude Haiku, with the date, time, and up to eight recent questions. That includes any session name you say in it. Audio is never sent.
 - With calling by name on (the default once voice is set up), the microphone is always open and all speech near the board is transcribed on your PC to look for the name. The microphone icon next to the clock is teal while it is open. Sentences without the name are discarded and never logged. Turn it off with "Gọi tên" in settings; the microphone then opens only when you tap the mascot (icon and LED turn red).
 - Audio stays in memory on your PC and is not saved, except by `tools/voice_test.py`, which keeps its clips in `.voice/test`.
 - Session files are an internal Claude Code format and may change in any update.

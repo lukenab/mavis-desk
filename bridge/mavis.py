@@ -1,6 +1,7 @@
 """Cầu nối Claude Code -> màn hình ESP32 (ES3C28P) qua cáp USB.
 
-Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude. Chỉ câu trả lời đọc thành tiếng được gửi ra mạng (speech.py):
+Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude. Chỉ hai thứ được gửi ra mạng:
+câu trả lời đem đọc thành tiếng (speech.py) và câu hỏi ngoài danh sách (brain.py). Dữ liệu trên màn hình:
   - Hạn mức:   claude -p "/usage"  (lệnh nội bộ, không gọi model, 0 token)
   - Công việc: ~/.claude/sessions/*.json và phần cuối nhật ký phiên trong ~/.claude/projects
 
@@ -26,6 +27,7 @@ import psutil
 import english
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+WORK = Path(tempfile.gettempdir()) / "mavis-desk"  # thư mục trống để chạy lệnh claude của chính cầu nối
 IDLE, BUSY, WAITING = 0, 1, 2
 MAX_SESSIONS = 4
 MAX_AGENTS = 3      # số trợ lý phụ hiện chi tiết cho mỗi phiên
@@ -39,6 +41,17 @@ SETTLE = 5            # giây; việc nền vừa xong thì chờ phiên chính 
 SERVER = re.compile(r"\b(run (dev|start|serve|watch|preview)|(npm|yarn|pnpm) (dev|start)|next (dev|start)|vite( |$)(?!build)"
                     r"|http\.server|uvicorn|gunicorn|nodemon|runserver|flask run|spring-boot:run|ngrok|tail -f)|--watch\b", re.I)
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
+def kill_tree(p):
+    """claude chạy qua một lớp .cmd nên phải tắt cả tiến trình con."""
+    try:
+        for c in psutil.Process(p.pid).children(recursive=True):
+            c.kill()
+    except psutil.Error:
+        pass
+    p.kill()
+    p.wait()
 
 
 def clean(text, limit):
@@ -130,16 +143,13 @@ class UsagePoller(threading.Thread):
             raise RuntimeError("không tìm thấy lệnh claude")
         cmd = [exe, "-p", "/usage", "--output-format", "json", "--strict-mcp-config", "--tools", "",
                "--no-session-persistence"]
-        work = Path(tempfile.gettempdir()) / "mavis-desk"
-        work.mkdir(exist_ok=True)
-        p = subprocess.Popen(cmd, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        WORK.mkdir(exist_ok=True)
+        p = subprocess.Popen(cmd, cwd=WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             raw, err = p.communicate(timeout=45)
         except subprocess.TimeoutExpired:
-            for c in psutil.Process(p.pid).children(recursive=True):
-                c.kill()
-            p.kill()
+            kill_tree(p)
             raise RuntimeError("lệnh /usage quá 45 giây")
         try:
             d = json.loads(raw.decode("utf-8"))
@@ -408,8 +418,8 @@ class Sessions:
             sid = d.get("sessionId")
             if not sid or d.get("kind") != "interactive" or not psutil.pid_exists(d.get("pid", -1)):
                 continue
-            if str(d.get("entrypoint", "")).startswith("sdk"):
-                continue  # chính lệnh /usage của cầu nối
+            if str(d.get("entrypoint", "")).startswith("sdk") or Path(d.get("cwd") or ".") == WORK:
+                continue  # lệnh claude của chính cầu nối: /usage và Haiku
             log = self.transcript(sid)
             status = d.get("status")
             state = BUSY if status == "busy" else IDLE
@@ -618,6 +628,7 @@ def main():
             board.write((frame(items, usage) + "".join(map(notice, notes)) + "LANG\n").encode("utf-8"))
             notes = []
             voice.worker.reap()
+            voice.brain.reap()
             until = time.time() + 1
             while time.time() < until and not voice.again:
                 voice.link.lines()

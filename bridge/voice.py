@@ -1,4 +1,5 @@
-"""Nói chuyện với Mavis: thu từ mic của board, nhận giọng trên máy, trả lời từ dữ liệu có sẵn (0 token), rồi đọc lên nếu có khóa ElevenLabs."""
+"""Nói chuyện với Mavis: thu từ mic của board, nhận giọng trên máy, trả lời từ dữ liệu có sẵn (0 token),
+câu ngoài danh sách thì hỏi Haiku (brain.py), rồi đọc lên nếu có khóa ElevenLabs."""
 import json
 import queue
 import re
@@ -10,6 +11,7 @@ import zlib
 from difflib import SequenceMatcher
 from pathlib import Path
 
+import brain
 import butler
 import mavis
 import speech
@@ -143,7 +145,7 @@ class Worker:
 class Voice:
     def __init__(self):
         self.worker, self.link, self.events = Worker(), None, set()
-        self.ear, self.quiet_at = wake.Ear(self.worker), 0
+        self.ear, self.quiet_at, self.brain = wake.Ear(self.worker), 0, brain.Brain()
 
     def attach(self, board):
         """Dùng một Link cho cả lần cắm cáp, để không rơi dòng nào giữa hai lần đọc."""
@@ -164,6 +166,7 @@ class Voice:
             if not self.call(board, 1):
                 return
             self.events &= {b"REFRESH"}
+            self.warm()
             if not rest:
                 return self.greet(board, tick)
             try:
@@ -174,7 +177,10 @@ class Voice:
                 rest = wake.called(again["text"], fold, sound) or rest
             except (RuntimeError, TimeoutError) as e:
                 print("[gọi tên]", e, flush=True)  # vẫn còn câu nghe lần đầu
-            self.reply(board, tick, rest, answer(rest, *current()), answer("Mavis " + rest, *current()))
+            answers = [answer(rest, *current()), answer("Mavis " + rest, *current())]
+            result = next((a for a in answers if a[0]), None) or self.think(tick, rest, current()[1], answers[0])
+            if result:
+                self.reply(board, tick, rest, result)
         except TimeoutError as e:
             print("[gọi tên]", e, flush=True)
         finally:
@@ -197,9 +203,34 @@ class Voice:
         if not self.events & {b"HUSH", b"VOICE START"}:  # cậu chạm để đóng thì thôi
             self.call(board, 0)
 
-    def reply(self, board, tick, heard, *answers):
-        """Hiện chữ rồi đọc. Có nhiều cách hiểu thì lấy cách đầu tiên hiểu được."""
-        ok, text, spoken = next((a for a in answers if a[0]), answers[0])
+    def warm(self):
+        """Mở sẵn Haiku trong lúc cậu còn đang nói."""
+        try:
+            self.brain.start()
+        except (RuntimeError, OSError) as e:
+            print("[haiku]", e, flush=True)
+
+    def think(self, tick, question, usage, refusal):
+        """Câu Mavis không tự trả lời được thì hỏi Haiku. None nếu cậu hủy."""
+        if len(question.split()) < 2:  # một chữ lẻ thường là nghe nhầm tiếng động
+            return refusal
+        if not brain.allowed(usage):
+            return False, *butler.SAVING
+
+        def cancelled():
+            tick()
+            self.link.lines()
+            return bool(self.events & {b"VOICE CANCEL", b"VOICE START"})
+        try:
+            text = self.brain.ask(question, cancelled)
+        except (RuntimeError, TimeoutError, OSError) as e:
+            print("[haiku]", e, flush=True)
+            return False, *butler.UNREACHABLE
+        return text and (True, text, text)
+
+    def reply(self, board, tick, heard, result):
+        """Hiện chữ rồi đọc."""
+        ok, text, spoken = result
         board.write(mavis.encode("V", int(ok), mavis.clean(heard, 60), mavis.clean(text, 150)).encode("utf-8"))
         try:
             self.speak(board, tick, spoken)
@@ -216,6 +247,7 @@ class Voice:
         """Từ lúc board báo VOICE START tới lúc gửi câu trả lời. tick() giữ màn hình cập nhật; current() -> (items, usage)."""
         self.attach(board)
         self.events &= {b"REFRESH"}
+        self.warm()
         try:
             heard = self.listen(board, tick, self.hints(current), time.time() + timeout)
             if heard is None:
@@ -225,8 +257,10 @@ class Voice:
             print("[giọng nói]", e, flush=True)
             self.worker.stop()
             heard, result = "", (False, *butler.BROKEN)
+        if heard and not result[0]:
+            result = self.think(tick, heard, current()[1], result)
         self.ear.rest()
-        return self.reply(board, tick, heard, result)
+        return result and self.reply(board, tick, heard, result)
 
     @property
     def again(self):
