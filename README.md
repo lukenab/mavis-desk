@@ -21,6 +21,7 @@
 - **PC volume and brightness by voice**: "Mavis, turn it down", "volume 50", "mute", "brighter", "tăng độ sáng", "âm lượng 30". This changes the default sound output of your computer and every screen that allows it (built-in, or external with DDC/CI on). For Mavis's own speaker and display say "your volume", "speak up", "dim your screen" or "nói nhỏ lại". Clear commands are understood on your PC with no tokens used; badly misheard ones go to Claude Haiku, which may only pick the setting and the level.
 - **Schedule and reminders (optional)**: with a [Nexus](https://www.nexusworkspace.id.vn) key, the home page lists the next three tasks while Claude is idle. When a task is due it chimes, shows the task, and says so, with a button to be reminded again in 10 minutes (three times at most). Ask "What do I have today?", "What's due tomorrow?" or "What's next?". Reminder times and quiet hours follow your Nexus settings. Mavis can read the schedule but not change it.
 - **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
+- **Panasonic air conditioner by voice (optional)**: "Mavis, turn on the AC", "set the AC to 26", "is the AC on?", "tắt máy lạnh". Only 20 to 30 degrees are accepted, and Mavis asks again when it is not sure what it heard.
 - **Touch settings**: brightness, volume, LED, spoken answers, calling by name, quiet hours, screen flip, language (Vietnamese or English), and usage refresh
 
 ## Hardware
@@ -101,6 +102,19 @@ Only the owner account of a Nexus deployment can create a key.
 
 To disconnect, choose **Ngắt kết nối** in Nexus. For another Nexus address, set `MAVIS_NEXUS_URL`. Reminders need the PC on and the board plugged in.
 
+### Panasonic air conditioner (optional)
+
+For units that already work in the Panasonic Comfort Cloud app. This uses the unofficial [aio-panasonic-comfort-cloud](https://github.com/sockless-coding/aio-panasonic-comfort-cloud) library, so a change at Panasonic can break it.
+
+1. Install it in its own folder, with the same Python that runs the bridge:
+
+   ```powershell
+   python -m venv .climate/env
+   .climate/env/Scripts/python -m pip install aio-panasonic-comfort-cloud==2026.11.0
+   ```
+
+2. Sign in the same way as in the app: `python tools/panasonic_login.py` for email and password, or add `--apple` for Apple. The password is never saved. The session is stored encrypted for your Windows account.
+
 ## Controls
 
 | Action | Result |
@@ -135,6 +149,7 @@ To disconnect, choose **Ngắt kết nối** in Nexus. For another Nexus address
 - Session files are an internal Claude Code format and may change in any update.
 - Only Claude Code sessions on this PC appear, not claude.ai chats or cloud sessions.
 - Tested only on Windows 11.
+- Air conditioner commands go from your PC to Panasonic's servers. They are understood on your PC, and Claude Haiku can never send one.
 
 ## Development
 

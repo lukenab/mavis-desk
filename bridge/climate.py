@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import sys
+import threading
 from pathlib import Path
 
 import login_window
@@ -17,6 +18,88 @@ if str(LIBRARY) not in sys.path:
 FILE = speech.VOICE_DIR / "panasonic.key"
 REDIRECT = "panasonic-iot-cfc://authglb.digital.panasonic.com/"  # ứng dụng điện thoại nhận kết quả đăng nhập ở đây
 TIMEOUT = 25  # giây cho mỗi lần gọi
+LOW, HIGH = 20, 30  # chỉ nhận trong khoảng này, vì Mavis có thể nghe sai số
+ONE_AT_A_TIME = threading.Lock()  # hai lần gọi cùng lúc có thể làm hỏng phiên đang đổi mới
+
+# Lệnh chỉ gồm các chữ này (đã bỏ dấu) và số. Có chữ lạ ("đừng", "in ten minutes") thì không làm gì.
+AC = r"\b(a c|ac|air ?con(ditioner|ditioning|dition)?|(ma[yi]|mai) lan(h|g)|dieu hoa)\b"
+WORDS = set("""please can could would you the my it to at of now and sir hey hi ok okay mavis marvis in is on off up a for me
+turn switch put set make change start stop power temperature degrees degree celsius c what how warm hot cold cool room current currently
+bat mo tat len di nhe nha cho tui toi minh giup voi do nhiet phong dang co khong chua bao nhieu may dat chinh de xuong muc o la thanh a oi
+nay cai gium dum lai hien trong s""".split())
+UNITS = dict(zip("one two three four five six seven eight nine".split(), range(1, 10)))
+SO = dict(zip("mot hai ba bon nam sau bay tam chin".split(), range(1, 10))) | dict(tu=4, lam=5, nham=5)
+
+
+def numbers(q):
+    """"twenty six", "hai mươi sáu", "hai sáu" -> 26"""
+    q = re.sub(r"\b(twenty|thirty)( (one|two|three|four|five|six|seven|eight|nine))?\b",
+               lambda m: str((20 if m[1] == "twenty" else 30) + UNITS.get(m[3], 0)), q)
+    digit = "|".join(SO)
+    q = re.sub(rf"\b(hai|ba) muoi( ({digit}))?\b", lambda m: str(SO[m[1]] * 10 + SO.get(m[3], 0)), q)
+    return re.sub(rf"\b(hai) ({digit})\b", lambda m: str(20 + SO[m[2]]), q)
+
+
+def understand(heard, fold):
+    """("on", số độ hoặc None), ("off", None), ("set", số độ), ("ask", None), hoặc None nếu không chắc."""
+    q = numbers(re.sub(r"^((hey|hi|ok|okay) )?(mavis|marvis) ", "", fold(heard)))
+    rest, named = re.subn(AC, " ", q)
+    if not named and not re.search(r"\b(temperature|nhiet do)\b|\bhow (warm|hot|cold|cool)\b.*\broom\b", q):
+        return None
+    words = rest.split()
+    found = [int(w) for w in words if w.isdigit()]
+    if len(found) > 1 or not all(w in WORDS or w.isdigit() for w in words):
+        return None
+    on, off = (bool(re.search(rf"\b({w})\b", rest)) for w in ("on|bat|mo|start", "off|tat|stop"))
+    if re.search(r"\b(is|what|how|khong|chua|bao nhieu|may|dang)\b", rest):
+        return None if found else ("ask", None)
+    if on and off or off and (found or not named) or on and not named:
+        return None
+    if off:
+        return "off", None
+    if on:
+        return "on", found[0] if found else None
+    return ("set", found[0]) if found else None
+
+
+def unclear(heard, fold):
+    """Câu rất ngắn có nhắc máy lạnh mà không rõ muốn gì thì hỏi lại."""
+    q = re.sub(r"^((hey|hi|ok|okay) )?(mavis|marvis) ", "", fold(heard))
+    return bool(re.search(AC, q)) and len(re.sub(AC, "x", q).split()) <= 4
+
+
+def connected():
+    return FILE.exists() and LIBRARY.is_dir()
+
+
+async def carry_out(client, op, n):
+    """Làm một lệnh, trả về câu trả lời. Chỉ nói "đã" khi Panasonic đã nhận lệnh."""
+    from aio_panasonic_comfort_cloud.constants import Power
+    await ready(client)
+    found = client.get_devices()
+    if len(found) != 1:
+        return "I see no air conditioner on your account, sir." if not found else "I see more than one air conditioner, sir."
+    if op == "off":
+        await client.set_device(found[0], power=Power.Off)
+        return "Air conditioner off, sir."
+    if op == "on":
+        await client.set_device(found[0], power=Power.On, **({"temperature": n} if n else {}))
+        return f"Air conditioner on, at {n} degrees, sir." if n else "Air conditioner on, sir."
+    now = state(await client.get_device(found[0]))
+    if op == "set":
+        await client.set_device(found[0], temperature=n)
+        return f"Set to {n} degrees, sir." if now["on"] else f"Set to {n} degrees, sir, though it is off."
+    room = f" The room is at {now['inside']:g}." if now["inside"] is not None and now["inside"] < 60 else ""  # 126: máy không đo được
+    at = f"on, at {now['target']:g} degrees" if now["on"] and now["target"] is not None else "on" if now["on"] else "off"
+    return f"It is {at}, sir.{room}"
+
+
+def obey(op, n=None):
+    """Gọi từ một luồng riêng, có thể mất vài giây."""
+    if n is not None and not LOW <= n <= HIGH:
+        return f"Only {LOW} to {HIGH} degrees, sir."
+    with ONE_AT_A_TIME:
+        return call(lambda client, _: carry_out(client, op, n))
 
 
 class NeedLogin(Exception):
@@ -25,7 +108,7 @@ class NeedLogin(Exception):
 
 def library():
     """Nạp thư viện, đổi chỗ lưu phiên sang bản mã hóa và cấm nó tự đăng nhập lại bằng mật khẩu."""
-    logging.disable(logging.CRITICAL)  # log của thư viện có chép cả mã phiên
+    logging.getLogger("aio_panasonic_comfort_cloud").setLevel(logging.CRITICAL + 1)  # log của thư viện có chép cả mã phiên
     import aio_panasonic_comfort_cloud.panasonicsession as session
     from aio_panasonic_comfort_cloud import apiclient, exceptions
     from aio_panasonic_comfort_cloud.panasonicsettings import PanasonicSettings
@@ -104,13 +187,18 @@ async def apple_login(client, exceptions, capture=login_window.capture):
     await client._get_groups()
 
 
-async def devices(client):
+async def ready(client):
+    """Mở lại phiên đã lưu và đọc danh sách máy."""
     await client._settings.is_ready()
     if not client._settings.has_refresh_token:
         raise NeedLogin
     if not client._settings.is_access_token_valid:
         await client.authentication.refresh_token()
     await client._get_groups()
+
+
+async def devices(client):
+    await ready(client)
     return [state(await client.get_device(info)) for info in client.get_devices()]
 
 
