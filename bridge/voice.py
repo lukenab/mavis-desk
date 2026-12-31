@@ -323,7 +323,9 @@ class Voice:
         if len(question.split()) < 2:  # một chữ lẻ thường là nghe nhầm tiếng động
             return refusal
         if not brain.allowed(usage):
-            return False, *butler.SAVING
+            at = datetime.fromtimestamp(brain.back_at(usage))
+            day = "" if at.date() == datetime.now().date() else f" on {at:%A}"
+            return False, *butler.saving(nexus.spoken_time(at) + day)
 
         def cancelled():
             tick()

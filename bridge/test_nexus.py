@@ -121,6 +121,13 @@ class Questions(unittest.TestCase):
         self.assertEqual(self.ask("What do I have this week?")[0], "Five this week, sir. First, Họp nhóm EXE201 at 14:00.")
         self.assertEqual(self.ask("What do I have today?", [])[0], "Nothing today, sir.")
 
+    def test_many_ways_to_ask(self):
+        for q in ("what next", "What should I do today?", "Do I have any work today?", "Tell me about my schedule for today", "What's my to-do list?",
+                  "What's in my Nexus today?", "Remind me what I have today", "Hôm nay tôi phải làm gì", "Chiều nay tôi có việc gì không"):
+            self.assertIsNotNone(self.ask(q), q)
+        for q in ("What should I do next?", "When is my next task?", "What time is my next task?", "What is the next task on Nexus?", "What's the next?"):
+            self.assertEqual(self.ask(q)[1], "A task at 2 PM, sir.", q)
+
     def test_leaves_the_rest(self):
         for q in ("What's today?", "What day is tomorrow?", "What time is it?", "How much of my limit is left?", "What is Nexus doing?", "Có gì cần tôi không?",
                   "Does anything need me?", "When is my EXE meeting?", "What is the capital of Australia?", "Còn bao nhiêu hạn mức", "Hôm nay ngày mấy"):

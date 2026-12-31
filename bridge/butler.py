@@ -168,7 +168,9 @@ BROKEN = same("My hearing failed, sir. Do try again.")
 
 UNREACHABLE = same("I cannot reach Claude, sir.")
 NO_NEXUS = same("Nexus is not connected, sir.")
-SAVING = same("I am saving your limit, sir.")
+def saving(clock):
+    """Hạn mức Claude gần cạn nên không hỏi Haiku."""
+    return same(f"Your Claude limit is nearly spent, sir. Ask me that after {clock}.")
 
 
 def refuse():

@@ -130,12 +130,13 @@ def count(n):
 # Câu chỉ gồm các chữ này thì tự trả lời. Có chữ lạ ("họp EXE lúc mấy giờ") thì để Haiku xem lịch rồi trả lời.
 WORDS = set("""what which s is are do does i i'm have has got on in the my for me a any anything there today tonight tomorrow next now up coming
 upcoming due task tasks schedule agenda calendar plan plans planned to tell show read please can could you and of this week overdue late how many much
-left hey mavis marvis list all sir be will need must should am day morning afternoon evening
+left hey mavis marvis list all sir be will need must should am day work about when time nexus remind first morning afternoon evening
 hom nay ngay mai toi nay toi minh tui co viec lich gi nao khong bao nhieu may tiep theo sap den han qua tre la cho xem doc coi nhe nha di oi vay nua tuan con
-phai lam cua trong can""".split())
+phai lam cua trong can the nen luc may gio chieu sang trua""".split())
 ABOUT = re.compile(r"\b(tasks?|schedule|agenda|calendar|due|overdue|deadlines?|meetings?|appointments?|exams?|plans?|planned|free|busy"
                    r"|lich|viec|han nop|hop|(ky|bai|lich) thi|ke hoach)\b")
-ASKS = re.compile(ABOUT.pattern + r"|\b(i have|have i|i got|anything( on| for)? (today|tonight|tomorrow|this|next)|what (s|is) ((up|coming|on|for|planned) )?(next|on|for|up))\b"
+ASKS = re.compile(ABOUT.pattern + r"|\b(i have|have i|i got|anything( on| for)? (today|tonight|tomorrow|this|next)|what (s|is) ((up|coming|on|for|planned) )?(next|on|for|up|in my nexus))\b"
+                  r"|\bwhat (s |is )?(the |my )?next\b|\bshould i do\b|\bto do\b|\b(phai|nen|can) lam\b"
                   r"|\bco gi\b|\btiep theo\b")
 OTHER = re.compile(r"\bneeds? (me|my)\b|\bcan (toi|tui|minh)\b")  # "có gì cần tôi không": hỏi phiên Claude
 
@@ -160,7 +161,7 @@ def ask(q, tasks, now):
     if re.search(r"\b(week|tuan)\b", q):
         end = today + timedelta(days=6 - today.weekday())
         return listing([t for t in ahead if day(t) <= end], "this week", now)
-    if re.search(r"\b(next|upcoming|coming|tiep theo|sap)\b", q):
+    if re.search(r"\b(next|upcoming|coming|tiep theo|sap|when|time|luc nao|khi nao|may gio)\b", q) and "today" not in q and "hom nay" not in q:
         timed = [t for t in ahead if t["time"]] or ahead
         return listing(timed[:1], "next", now) if timed else ("Nothing ahead, sir.",) * 2
     return listing([t for t in ahead if day(t) == today], "today", now)

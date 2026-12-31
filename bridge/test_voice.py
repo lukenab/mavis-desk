@@ -259,7 +259,7 @@ class Conversation(unittest.TestCase):
             self.assertEqual(ask(q)[0], [], q)
         self.assertIn("V\t0\tTell me a joke\tI cannot reach Claude", ask("Tell me a joke", TimeoutError("lâu"))[1])
         asked, sent = ask("Tell me a joke", used=91)
-        self.assertTrue(asked == [] and "saving your limit" in sent, sent)
+        self.assertTrue(asked == [] and "Your Claude limit is nearly spent, sir. Ask me that after " in sent, sent)
 
     def test_remembers(self):
         voice.memory.FILE.unlink(missing_ok=True)

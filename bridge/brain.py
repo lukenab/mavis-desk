@@ -37,6 +37,11 @@ nothing, or it sounds like television. "How many people live there?", "Why is th
 "Nam, when is our meeting?" and "Did you feed the cat?" are not."""
 
 
+def back_at(usage):
+    """Lúc (epoch) lại hỏi được Haiku."""
+    return max(usage.value[k][1] for k, top in MAX_USED.items() if usage.value[k][0] > top)
+
+
 def allowed(usage, now=None):
     now = now or time.time()
     return not usage.value or all(usage.value[k][0] <= top or usage.value[k][1] <= now for k, top in MAX_USED.items())
