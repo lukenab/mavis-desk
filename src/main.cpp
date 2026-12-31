@@ -13,12 +13,14 @@ LGFX_Sprite canvas(&lcd);
 static Preferences prefs;
 
 static void applySettings() {
+  if (ui::settings.volume) ui::settings.loud = ui::settings.volume;
   lcd.setRotation(ui::settings.rotation);
   lcd.setBrightness(ui::settings.bright);
   prefs.putUChar("bright", ui::settings.bright);
   prefs.putUChar("rot", ui::settings.rotation);
   prefs.putBool("led", ui::settings.led);
   prefs.putUChar("vol", ui::settings.volume);
+  prefs.putUChar("loud", ui::settings.loud);
   prefs.putBool("night", ui::settings.night);
   prefs.putBool("speak", ui::settings.speak);
   prefs.putBool("wake", ui::settings.wake);
@@ -159,6 +161,7 @@ void setup() {
   ui::settings.rotation = prefs.getUChar("rot", DEFAULT_ROTATION) == 3 ? 3 : 1;
   ui::settings.led = prefs.getBool("led", true);
   ui::settings.volume = min<uint8_t>(100, prefs.getUChar("vol", DEFAULT_VOLUME));
+  ui::settings.loud = constrain(prefs.getUChar("loud", ui::settings.volume ? ui::settings.volume : DEFAULT_VOLUME), 1, 100);
   ui::settings.night = prefs.getBool("night", true);
   ui::settings.speak = prefs.getBool("speak", true);
   ui::settings.wake = prefs.getBool("wake", true);

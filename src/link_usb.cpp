@@ -114,6 +114,11 @@ void handle(char* s) {
   } else if (!strcmp(f[0], "LANG")) {
     if (n >= 2) ui::settings.english = !strcmp(f[1], "en");  // để thử từ máy tính, không lưu
     sendLanguage();
+  } else if (!strcmp(f[0], "SET") && n >= 3) {  // SET <âm lượng %> <độ sáng %>, -1 = giữ nguyên. Trả lời mức đang dùng
+    ui::setLevels(atoi(f[1]), atoi(f[2]));
+    char b[32];
+    snprintf(b, sizeof(b), "SET %d %d %d\n", ui::settings.volume, ui::settings.bright * 100 / 255, ui::settings.loud);
+    send(b);
   } else if (!strcmp(f[0], "HEAR") && n >= 2) {
     sendOverheard(strtoul(f[1], nullptr, 10));
   } else if (!strcmp(f[0], "CALL") && n >= 2) {  // nghe thấy tên. 0: mở mic nghe câu hỏi; 1: đã có câu hỏi

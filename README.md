@@ -18,6 +18,7 @@
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state
 - **Voice questions (optional)**: say "Mavis" followed by your question, or tap the mascot, and ask in English or Vietnamese about your limits, running sessions, one session by name, or the date and time. These are answered on your PC and use no Claude tokens. Any other question goes to Claude Haiku through your signed-in Claude plan: it uses a little of your limit, and stops when less than 10% of the 5-hour or 5% of the weekly window is left. Haiku can only talk; it cannot open files or run commands. Speech is recognized on your PC, so only the text of such a question is sent. Answers appear in English, in the manner of a butler.
+- **Volume and brightness by voice**: "Mavis, turn it down", "volume 50", "mute", "brighter", "tăng độ sáng", "âm lượng 30". Understood on your PC, no tokens used. While muted, Mavis answers on screen only; say "unmute" to go back to the previous volume.
 - **Schedule and reminders (optional)**: with a [Nexus](https://www.nexusworkspace.id.vn) key, the home page lists the next three tasks while Claude is idle. When a task is due it chimes, shows the task, and says so, with a button to be reminded again in 10 minutes (three times at most). Ask "What do I have today?", "What's due tomorrow?" or "What's next?". Reminder times and quiet hours follow your Nexus settings. Mavis can read the schedule but not change it.
 - **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
 - **Touch settings**: brightness, volume, LED, spoken answers, calling by name, quiet hours, screen flip, language (Vietnamese or English), and usage refresh
@@ -110,6 +111,7 @@ To disconnect, choose **Ngắt kết nối** in Nexus. For another Nexus address
 | Say "Mavis, remember that my exam is on Friday" | It keeps the note until you say "forget about my exam" |
 | Say "Mavis, what did I ask you yesterday?" | It looks through the last 7 days |
 | Say "Mavis, forget everything" twice | Erases all notes and past questions |
+| Say "Mavis, set the volume to 50" or "Mavis, dim the screen" | Changes it and keeps it after a restart |
 | Ask again within 5 seconds of an answer | No name needed, up to six times in a row |
 | Tap the mascot | Ask a question; tap again to cancel, or to stop a spoken answer |
 | Tap "Nhắc lại sau 10 phút" on a reminder | It comes back in 10 minutes |

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import brain
 import butler
+import knobs
 import mavis
 import memory
 import nexus
@@ -229,7 +230,7 @@ class Voice:
 
     def follow_up(self, board, tick, heard, current):
         """Câu nói ngay sau câu trả lời, không gọi tên. Không chắc là nói với Mavis thì im lặng bỏ qua, màn hình giữ nguyên."""
-        if len(heard.split()) < 2:  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
+        if len(heard.split()) < 2 and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
             return
         self.follow = 0
         if ends_talk(heard):
@@ -278,6 +279,8 @@ class Voice:
             if "orgotten" in said:
                 self.brain.stop()  # Haiku đang mở cũng phải quên
             return True, said, said
+        if knob := next(filter(None, (knobs.understand(h, fold) for h in (heard, *also))), None):
+            return self.adjust(*knob)
         if done := self.schedule(tick, plain):
             self.memory.add(plain, done[1])
             return done
@@ -287,6 +290,20 @@ class Voice:
         if result and result[0]:
             self.memory.add(plain, result[1])
         return result
+
+    def adjust(self, what, op, n):
+        """Chỉnh âm lượng hoặc độ sáng trên board. Gửi mức cuối cùng chứ không gửi "thêm 20", nên gửi lặp cũng không sao."""
+        def board(volume=-1, bright=-1):
+            got = self.link.request(b"SET\t%d\t%d\n" % (volume, bright), b"SET ").split()
+            return {knobs.VOLUME: int(got[1]), knobs.SCREEN: int(got[2])}, int(got[3])
+        levels, loud = board()
+        now = levels[what]
+        if op == "ask":
+            return True, *butler.same(f"The {what} is at {now} percent, sir." if now else "I am muted, sir.")
+        new = 0 if op == "mute" else (now or loud) if op == "unmute" else knobs.target(what, op, n, now)
+        if new != now:
+            levels = board(**{"volume" if what == knobs.VOLUME else "bright": new})[0]
+        return True, *knobs.said(what, now, levels[what])
 
     def schedule(self, tick, question):
         """Câu hỏi lịch đơn giản thì tự trả lời theo Nexus, không thì None."""

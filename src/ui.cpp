@@ -6,7 +6,7 @@
 #include "voice.h"
 
 namespace ui {
-Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true, false};
+Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true, false, DEFAULT_VOLUME};
 
 namespace {
 const char* tr(const char* vi, const char* en) { return settings.english ? en : vi; }
@@ -660,6 +660,12 @@ void init(void (*onSettings)()) {
   loadFont(f12, F12_VLW, sizeof(F12_VLW), F12_ADV);
   loadFont(f15, F15_VLW, sizeof(F15_VLW), F15_ADV);
   loadFont(f26, F26_VLW, sizeof(F26_VLW), F26_ADV);
+}
+
+void setLevels(int volume, int bright) {
+  if (volume >= 0) settings.volume = min(volume, 100);
+  if (bright >= 0) settings.bright = constrain((bright * 255 + 99) / 100, 15, 255);  // làm tròn lên để trang Cài đặt hiện đúng số
+  if (volume >= 0 || bright >= 0) notifySettings();
 }
 
 void swipe(int dir) {
