@@ -2,6 +2,7 @@
 
 Nhận qua stdin: một dòng JSON, kèm n byte PCM 16 bit 16 kHz nếu có. Trả lời mỗi lệnh một dòng JSON.
   {"op": "audio", "reset": bool, "n": byte}  -> {"speech": bool, "tail": giây im sau tiếng nói cuối}
+  {"op": "command", "named": bool}  -> {"text": câu lệnh khớp nhất với tiếng vừa nghe, "" nếu không có}
   {"op": "text", "words": {"vi": "gợi ý", "en": "gợi ý"}}  -> {"text": câu nghe được}
 Âm thanh chỉ nằm trong bộ nhớ, không ghi ra đĩa.
 """
@@ -17,6 +18,8 @@ for d in (ENV / "env/Lib/site-packages/nvidia").glob("*/bin"):
 os.environ["HF_HUB_OFFLINE"] = "1"
 
 import numpy as np
+
+import commands
 
 RATE = 16000
 
@@ -49,6 +52,31 @@ def transcribe(model, pcm, words=None):
     parts, _ = model.transcribe(normalize(pcm), language=lang, beam_size=5, condition_on_previous_text=False,
                                 vad_filter=True, hotwords=(words or {}).get(lang))  # không lọc im lặng thì Whisper bịa chữ
     return " ".join(p.text.strip() for p in parts)
+
+
+def spoken_seconds(pcm):
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    found = get_speech_timestamps(normalize(pcm), VadOptions(min_silence_duration_ms=300))
+    return (found[-1]["end"] - found[0]["start"]) / RATE if found else 0
+
+
+def score_commands(model, pcm, named=False):
+    """Tiếng nói này khớp từng câu lệnh tới đâu: [(tổng điểm, điểm trung bình, nghĩa)]. named: câu có gọi "Mavis" ở đầu, phần tên không tính điểm."""
+    from faster_whisper.audio import pad_or_trim
+    from faster_whisper.tokenizer import Tokenizer
+    features = model.feature_extractor(normalize(pcm))
+    frames = min(features.shape[-1], 3000)
+    encoded, scores = model.encode(pad_or_trim(features)), []
+    for lang, meanings in commands.PHRASES.items():
+        tok = Tokenizer(model.hf_tokenizer, True, task="transcribe", language=lang)
+        name = tok.encode(" Mavis,") if named else []
+        for meaning, ways in meanings.items():
+            for text in ways:
+                ids = name + tok.encode(" " + (text.lower() if named and not text.startswith("AC") else text))
+                probs = model.model.align(encoded, tok.sot_sequence, [ids], frames)[0].text_token_probs[len(name):]
+                logs = np.log(np.maximum(probs, 1e-9))
+                scores.append((float(logs.sum()), float(logs.mean()), meaning))
+    return scores
 
 
 def load_model():
@@ -88,7 +116,12 @@ def main():
                 loader.join()
                 if "error" in loaded:
                     raise RuntimeError(loaded["error"])
-                reply = dict(text=transcribe(loaded["model"], np.frombuffer(clip, dtype="<i2"), cmd.get("words")))
+                pcm = np.frombuffer(clip, dtype="<i2")
+                if cmd["op"] == "text":
+                    reply = dict(text=transcribe(loaded["model"], pcm, cmd.get("words")))
+                else:
+                    short = 0 < spoken_seconds(pcm) <= commands.LONGEST
+                    reply = dict(text=commands.choose(score_commands(loaded["model"], pcm, cmd["named"])) if short else "")
         except Exception as e:
             reply = dict(error=str(e))
         out.write(json.dumps(dict(reply, id=cmd.get("id"))) + "\n")

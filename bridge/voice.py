@@ -285,9 +285,12 @@ class Voice:
             if "orgotten" in said:
                 self.brain.stop()  # Haiku đang mở cũng phải quên
             return True, said, said
-        if done := self.cool(tick, (heard, *also)):
+        ways = heard, *also
+        if not self.makes_sense(ways, current) and (command := self.match_command(tick, bool(also))):
+            ways = command,
+        if done := self.cool(tick, ways):
             return done
-        if done := self.turn_knob((heard, *also)):
+        if done := self.turn_knob(ways):
             return done
         if done := self.schedule(tick, plain):
             self.memory.add(plain, done[1])
@@ -298,6 +301,25 @@ class Voice:
         if result and result[0]:
             self.memory.add(plain, result[1])
         return result
+
+    def makes_sense(self, ways, current):
+        """Đã hiểu là một lệnh hoặc một câu hỏi Mavis tự trả lời được, khỏi cần so tiếng."""
+        if self.asking or self.asking_ac > time.time():  # đang chờ "tắt", "30"
+            return True
+        return any(climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
+                   or answer(h, *current())[0] for h in ways)
+
+    def match_command(self, tick, named):
+        """So thẳng tiếng vừa nghe với các lệnh ngắn (commands.py), vì Whisper hay viết sai câu ngắn. "" nếu không khớp."""
+        if not self.worker.proc:
+            return ""
+        try:
+            self.worker.send(op="command", named=named)
+            r = self.wait_reply(tick, time.time() + 5)
+            return r["text"] if r else ""
+        except (RuntimeError, TimeoutError) as e:
+            print("[so lệnh]", e, flush=True)
+            return ""
 
     def cool(self, tick, ways):
         """Lệnh máy lạnh. Các cách hiểu không khớp nhau, hoặc chưa rõ, thì hỏi lại chứ không đoán. None nếu là chuyện khác."""

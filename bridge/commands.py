@@ -1,0 +1,46 @@
+"""Các câu lệnh ngắn để bộ nhận giọng so thẳng với tiếng nói, dùng khi Whisper viết ra chữ không hiểu được ("Tak malam").
+Mỗi nghĩa có vài cách nói. Nghĩa "" là câu bẫy: gần giống lệnh nhưng không phải lệnh, thắng thì coi như không nghe ra gì."""
+
+PHRASES = {
+    "vi": {
+        "tắt máy lạnh": ["Tắt máy lạnh", "Tắt máy lạnh đi", "Tắt điều hòa"],
+        "bật máy lạnh": ["Bật máy lạnh", "Bật máy lạnh lên", "Mở máy lạnh", "Bật điều hòa"],
+        "tăng âm lượng": ["Tăng âm lượng"],
+        "giảm âm lượng": ["Giảm âm lượng"],
+        "tăng độ sáng": ["Tăng độ sáng"],
+        "giảm độ sáng": ["Giảm độ sáng"],
+        "": ["Đừng tắt máy lạnh", "Đừng bật máy lạnh", "Tắt máy tính", "Bật máy tính",
+             "Tắt máy giặt", "Bật máy giặt", "Máy lạnh hư rồi"],
+    },
+    "en": {
+        "turn off the ac": ["Turn off the AC", "Turn the AC off", "AC off"],
+        "turn on the ac": ["Turn on the AC", "Turn the AC on", "AC on"],
+        "volume up": ["Volume up"],
+        "volume down": ["Volume down"],
+        "": ["Don't turn off the AC", "Don't turn on the AC", "Turn off the light", "Turn on the light"],
+    },
+}
+ENOUGH = -2.5   # điểm trung bình mỗi chữ (log xác suất) phải trên mức này; câu không phải lệnh đo được dưới -2,9
+CLEAR = 2.5     # tổng điểm cả câu phải hơn nghĩa đứng nhì chừng này
+LONGEST = 3.5   # giây tiếng nói; dài hơn thì không phải lệnh ngắn
+
+
+def subject(meaning):
+    for words, name in ((("máy lạnh",), "máy lạnh"), ((" ac",), "ac"), (("âm lượng",), "âm lượng"), (("volume",), "volume"), (("độ sáng",), "độ sáng")):
+        if any(w in " " + meaning for w in words):
+            return name
+    return ""
+
+
+def choose(scores):
+    """scores: [(tổng điểm, điểm trung bình, nghĩa)]. So bằng tổng, vì trung bình che mất một chữ "đừng" không khớp. Trả về nghĩa khớp rõ, hoặc chỉ tên thứ cần chỉnh nếu chưa rõ bật hay tắt, hoặc ""."""
+    best = {}
+    for total, mean, meaning in scores:
+        best[meaning] = max((total, mean), best.get(meaning, (-999, -99)))
+    ranked = sorted(best.items(), key=lambda kv: -kv[1][0])
+    (first, (top, mean)), (second, (next_one, _)) = ranked[:2]
+    if not first or mean < ENOUGH:
+        return ""
+    if top - next_one >= CLEAR:
+        return first
+    return subject(first) if subject(first) == subject(second) else ""

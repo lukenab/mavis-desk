@@ -207,6 +207,8 @@ class FakeBrain:
 
 
 class FakeWorker:
+    proc = True
+
     def __init__(self, *replies):
         self.todo, self.replies, self.last, self.used, self.cmds, self.stopped = list(replies), queue.Queue(), 0, 0, [], False
 
@@ -216,6 +218,8 @@ class FakeWorker:
     def send(self, data=b"", **cmd):
         self.last += 1
         self.cmds.append((cmd, len(data)))
+        if cmd["op"] == "command":  # không khớp lệnh nào
+            return self.replies.put(dict(id=self.last, text=""))
         self.replies.put(dict(id=self.last - 1, text="cũ"))  # trả lời trễ của lần trước, phải bị bỏ qua
         if self.todo:
             self.replies.put(dict(self.todo.pop(0), id=self.last))
