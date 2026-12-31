@@ -407,6 +407,8 @@ class Voice:
         except (RuntimeError, TimeoutError, OSError) as e:
             print("[haiku]", e, flush=True)
             return False, *butler.UNREACHABLE
+        if knob := knobs.order(text or ""):
+            return self.adjust(*knob)
         return (True, text, text) if text else None
 
     def reply(self, board, tick, heard, result):

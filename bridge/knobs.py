@@ -43,11 +43,23 @@ def understand(heard, fold):
 
 def tidy(q):
     """Sửa chữ Whisper nghe lệch: "volum" -> volume, "volume ap" -> volume up."""
+    q = re.sub(r"^(tang|tan|tam) (am|ap|an|anh|ang|em|om)( \w+)?$", "tang am luong", q)  # "Tăng am dơm"
+    q = re.sub(r"^(giam|giang|gian|dam|ram) (am|ap|an|anh|ang|em|om)( \w+)?$", "giam am luong", q)
     q = re.sub(r"\b(vol|vo (lum|lung|lom|lun))\b", "volume", re.sub(r"\b(ap|an|ang|anh) luong\b", "am luong", q))
     words = [w if w in WORDS or len(w) < 5 else (get_close_matches(w, KEYS, 1, 0.8) or [w])[0] for w in q.split()]
     if {"volume", "brightness"} & set(words):
         words = [SLIPS.get(w, w) for w in words]
     return " ".join(words)
+
+
+def order(text):
+    """Haiku hiểu ra câu nghe sai là một lệnh: "KNOB volume up" -> như understand()."""
+    m = re.fullmatch(r"KNOB (volume|brightness) (up|down|mute|unmute|\d{1,3})%?\.?", text.strip())
+    if not m or m[1] == SCREEN and "mute" in m[2]:
+        return None
+    if m[2].isdigit():
+        return False, m[1], "set", min(int(m[2]), 100)
+    return False, m[1], m[2], None if "mute" in m[2] else STEP
 
 
 def unclear(heard, fold):

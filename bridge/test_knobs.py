@@ -122,9 +122,19 @@ class Adjust(unittest.TestCase):
             self.assertEqual((self.say(None, "what's the brightness")[1], levels), ("Screen brightness at 30%, sir.", [30, 30]))
 
     def test_misheard_words(self):
-        for q, want in (("Volum up", "up"), ("Volume app", "up"), ("Volumn down", "down"), ("Volume dao", "down"), ("Vô lùng đao", "down"), ("giảm ấp lượng.", "down"), ("Vol. up", "up"), ("Lauder", "up")):
+        for q, want in (("Volum up", "up"), ("Volume app", "up"), ("Volumn down", "down"), ("Volume dao", "down"), ("Vô lùng đao", "down"), ("giảm ấp lượng.", "down"), ("Vol. up", "up"), ("Tăng am dơm", "up"), ("Tăng âm nhựa.", "up"), ("Giảm em luộm", "down"), ("Lauder", "up")):
             self.assertEqual(knobs.understand(q, voice.fold), (False, V, want, 20), q)
         self.assertIsNone(knobs.understand("This column is done", voice.fold))
+
+    def test_haiku_can_recognise_a_command(self):
+        self.assertEqual([knobs.order(t) for t in ("KNOB volume up", "KNOB brightness 40.", "KNOB volume mute", "KNOB brightness mute",
+                                                   "Volume up, sir.", "KNOB volume up, sir", "")],
+                         [(False, V, "up", 20), (False, S, "set", 40), (False, V, "mute", None), None, None, None, None])
+        with mock.patch.object(voice.pc, "Speaker", Loudspeaker), mock.patch.object(voice.brain, "allowed", return_value=True):
+            Loudspeaker.level, Loudspeaker.muted = 60, False
+            v = voice.Voice()
+            v.brain = mock.Mock(ask=mock.Mock(return_value="KNOB volume down"))
+            self.assertEqual(v.consider(lambda: None, "Yam luồn nhỏ bớt", lambda: ([], None))[1], "Computer volume at 40%, sir.")
 
     def test_asks_back_when_unclear(self):
         with mock.patch.object(voice.pc, "Speaker", Loudspeaker):
