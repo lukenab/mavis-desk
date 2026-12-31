@@ -14,6 +14,7 @@ from pathlib import Path
 import brain
 import butler
 import mavis
+import memory
 import speech
 import wake
 from mic import Link
@@ -157,6 +158,7 @@ class Voice:
         self.worker, self.link, self.events = Worker(), None, set()
         self.ear, self.quiet_at, self.brain = wake.Ear(self.worker), 0, brain.Brain()
         self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
+        self.memory = memory.Memory(fold)
         self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
     def attach(self, board):
@@ -192,8 +194,7 @@ class Voice:
             if again is None:
                 return
             rest = wake.called(again, fold, sound) or rest
-            answers = [answer(rest, *current()), answer("Mavis " + rest, *current())]
-            result = next((a for a in answers if a[0]), None) or self.think(tick, rest, current()[1], answers[0])
+            result = self.consider(tick, rest, current, ("Mavis " + rest,))
             if result:
                 self.reply(board, tick, rest, result)
         except TimeoutError as e:
@@ -229,9 +230,7 @@ class Voice:
         self.events &= {b"REFRESH"}
         try:
             heard = self.hear_again(tick, current) or heard
-            result = answer(heard, *current())
-            if not result[0]:
-                result = self.think(tick, heard, current()[1], result, named=False)
+            result = self.consider(tick, heard, current, named=False)
             if result and result[0] and self.call(board, 1):
                 self.extra += 1
                 self.reply(board, tick, heard, result)
@@ -265,6 +264,20 @@ class Voice:
         except (RuntimeError, OSError) as e:
             print("[haiku]", e, flush=True)
 
+    def consider(self, tick, heard, current, also=(), named=True):
+        """Dặn nhớ hay bảo quên -> câu Mavis tự trả lời được -> hỏi Haiku. also: cách hiểu khác của cùng câu nói."""
+        plain = wake.called(heard, fold, sound) or heard
+        if said := self.memory.command(plain, named):
+            if "orgotten" in said:
+                self.brain.stop()  # Haiku đang mở cũng phải quên
+            return True, said, said
+        answers = [answer(h, *current()) for h in (heard, *also)]
+        result = None if self.memory.recalls(plain) else next((a for a in answers if a[0]), None)
+        result = result or self.think(tick, heard, current()[1], answers[0], named)
+        if result and result[0]:
+            self.memory.add(plain, result[1])
+        return result
+
     def think(self, tick, question, usage, refusal, named=True):
         """Câu Mavis không tự trả lời được thì hỏi Haiku. None nếu cậu hủy."""
         if len(question.split()) < 2:  # một chữ lẻ thường là nghe nhầm tiếng động
@@ -277,7 +290,7 @@ class Voice:
             self.link.lines()
             return bool(self.events & {b"VOICE CANCEL", b"VOICE START"})
         try:
-            text = self.brain.ask(question, cancelled, named)
+            text = self.brain.ask(question, cancelled, named, self.memory.context(question))
         except (RuntimeError, TimeoutError, OSError) as e:
             print("[haiku]", e, flush=True)
             return False, *butler.UNREACHABLE
@@ -310,13 +323,11 @@ class Voice:
             heard = self.listen(board, tick, self.hints(current), time.time() + timeout)
             if heard is None:
                 return None  # cậu đã hủy
-            result = answer(heard, *current())
+            result = self.consider(tick, heard, current) if heard else (False, *butler.SILENCE)
         except (RuntimeError, TimeoutError) as e:
             print("[giọng nói]", e, flush=True)
             self.worker.stop()
             heard, result = "", (False, *butler.BROKEN)
-        if heard and not result[0]:
-            result = self.think(tick, heard, current()[1], result)
         self.ear.rest()
         return result and self.reply(board, tick, heard, result)
 

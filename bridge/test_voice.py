@@ -2,10 +2,12 @@
 import json
 import queue
 import re
+import tempfile
 import textwrap
 import time
 import unittest
 import zlib
+from pathlib import Path
 from unittest import mock
 
 import mavis
@@ -24,6 +26,14 @@ ITEMS = [job("Nexus", agents=[1, 2]), job("EXE201", mavis.WAITING, activity="Ch�
 def usage(five=62, week=35):
     now = time.time()
     return type("U", (), {"value": {"five": (five, int(now + 9000)), "week": (week, int(now + 4 * 86400))}, "fetched": now})
+
+
+def setUpModule():  # không đụng tới trí nhớ thật của cậu
+    folder = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(folder.cleanup)
+    patch = mock.patch.object(voice.memory, "FILE", Path(folder.name) / "memory.json")
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 class Answers(unittest.TestCase):
@@ -181,9 +191,11 @@ class FakeBrain:
         self.answers, self.asked = list(answers), []
 
     def start(self): pass
+    def stop(self): pass
 
-    def ask(self, question, cancelled, named=True):
+    def ask(self, question, cancelled, named=True, records=""):
         self.asked.append(question)
+        self.records = records
         self.named = named
         if cancelled():
             return None
@@ -247,6 +259,17 @@ class Conversation(unittest.TestCase):
         self.assertIn("V\t0\tTell me a joke\tI cannot reach Claude", ask("Tell me a joke", TimeoutError("lâu"))[1])
         asked, sent = ask("Tell me a joke", used=91)
         self.assertTrue(asked == [] and "saving your limit" in sent, sent)
+
+    def test_remembers(self):
+        voice.memory.FILE.unlink(missing_ok=True)
+        v, r, sent = self.talk(FakeBoard(9000), dict(speech=True, tail=1.0), dict(text="Mavis, remember that my exam is on Friday."))
+        self.assertTrue("Noted, sir." in sent and not v.brain.asked)
+        v, r, sent = self.talk(FakeBoard(9000), dict(speech=True, tail=1.0), dict(text="When is my exam?"), brain=["Friday, sir."])
+        self.assertIn("my exam is on Friday", v.brain.records)
+        v, r, sent = self.talk(FakeBoard(9000), dict(speech=True, tail=1.0), dict(text="What did I ask about my limit yesterday?"),
+                               brain=["Nothing, sir."])
+        self.assertEqual(len(v.brain.asked), 1)  # hỏi chuyện cũ, không phải hỏi hạn mức
+        self.assertEqual([t["q"] for t in v.memory.data["talk"]], ["When is my exam?", "What did I ask about my limit yesterday?"])
 
     def test_reads_answer_aloud(self):
         pcm = bytes(range(256)) * 200  # 51200 byte = 4 đoạn, đoạn cuối lẻ

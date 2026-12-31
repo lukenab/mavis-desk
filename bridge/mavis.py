@@ -1,7 +1,7 @@
 """Cầu nối Claude Code -> màn hình ESP32 (ES3C28P) qua cáp USB.
 
 Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude. Chỉ hai thứ được gửi ra mạng:
-câu trả lời đem đọc thành tiếng (speech.py) và câu hỏi ngoài danh sách (brain.py). Dữ liệu trên màn hình:
+câu trả lời đem đọc thành tiếng (speech.py) và câu hỏi ngoài danh sách (brain.py, kèm phần trí nhớ liên quan). Dữ liệu trên màn hình:
   - Hạn mức:   claude -p "/usage"  (lệnh nội bộ, không gọi model, 0 token)
   - Công việc: ~/.claude/sessions/*.json và phần cuối nhật ký phiên trong ~/.claude/projects
 
@@ -629,6 +629,7 @@ def main():
             notes = []
             voice.worker.reap()
             voice.brain.reap()
+            voice.memory.tidy()
             until = time.time() + 1
             while time.time() < until and not voice.again:
                 voice.link.lines()
