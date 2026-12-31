@@ -38,6 +38,8 @@ struct Notice {
   char title[100], text[350];
   uint32_t ms;
   bool fresh;  // vừa tới, chưa phát âm báo
+  bool spoken;     // máy tính sẽ nói một câu thay cho tiếng "ting"
+  uint32_t askMs;  // đã xin máy tính nói lúc nào, 0 = không chờ
 };
 
 struct Reminder {  // tới giờ một việc trên Nexus, hiện tới khi cậu chạm

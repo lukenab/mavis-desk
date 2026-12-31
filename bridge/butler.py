@@ -3,7 +3,7 @@ tên phiên có dấu tiếng Việt vẫn hiện đủ, nhưng không đọc v�
 import re
 import time
 from datetime import datetime, timedelta
-from random import choice
+from random import choice, random
 
 import mavis
 
@@ -160,6 +160,28 @@ def greet(hour):
     part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
     return choice(("How may I help, sir?", "What do you need, sir?", "At your service, sir. What will it be?",
                    f"Good {part}, sir. How may I help?"))
+
+
+# Câu báo Claude xong việc, tạo tiếng một lần rồi giữ mãi (speech.LINES). Mavis chỉ biết Claude đã dừng, nên không khen kết quả.
+DONE = ("The work is done, sir.", "All finished, sir.", "Claude has finished, sir.", "Ready for your review, sir.",
+        "Your results are in, sir.", "That's one off the list, sir.")
+DONE_WRY = ("Finished, sir. You may look impressed.", "Done, sir. I barely heard a complaint.",
+            "Finished, sir. Shall we call it teamwork?")
+DONE_LONG = "Finished at last, sir. That was a long one."
+DONE_LATE = "Done, sir. Perhaps some rest now?"
+DONE_MANY = "Several tasks are done, sir."
+LONG_JOB = 20 * 60  # giây
+
+
+def finished(jobs, hour, last=""):
+    """jobs: số giây mỗi việc vừa xong đã chạy; last: câu vừa nói lần trước, không nói lại."""
+    if len(jobs) > 1:
+        return DONE_MANY
+    if jobs and jobs[0] >= LONG_JOB and last != DONE_LONG:
+        return DONE_LONG
+    if (hour >= 23 or hour < 5) and last != DONE_LATE:
+        return DONE_LATE
+    return choice([line for line in (DONE_WRY if random() < 0.2 else DONE) if line != last])
 
 
 SILENCE = same("I heard nothing, sir.")

@@ -31,6 +31,8 @@ HINTS = {"vi": ["hạn mức", "phiên", "Mavis", "Claude"], "en": ["usage limit
 FOLLOW = 5         # giây sau câu trả lời mà cậu hỏi tiếp không cần gọi tên
 FOLLOW_MAX = 6     # số câu hỏi tiếp liền nhau, để tiếng TV không kéo Mavis nói mãi
 KEEP = {b"REFRESH", b"SNOOZE"}  # nút trên màn hình, vòng lặp chính xử lý sau câu nói
+POLITE = 2         # giây chờ người đang nói dứt câu rồi mới báo xong việc; board tự "ting" sau 4 giây
+TOGETHER = 120     # giây; các việc xong trong khoảng này mà chưa báo thì báo chung một câu
 PART = 8000        # số mẫu mỗi đoạn tiếng gửi sang board, nửa giây
 
 
@@ -163,6 +165,7 @@ class Voice:
         self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
         self.memory = memory.Memory(fold)
         self.nexus = nexus.Nexus()
+        self.done, self.asked, self.said = [], 0, ""  # việc xong chưa báo (lúc xong, số giây đã chạy), board xin báo lúc nào, câu báo gần nhất
         self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
     def attach(self, board):
@@ -382,7 +385,29 @@ class Voice:
         """Cậu chạm nói câu mới trong lúc cầu nối còn bận với câu cũ."""
         return b"VOICE START" in self.events
 
-    def speak(self, board, tick, text):
+    @property
+    def can_announce(self):
+        return speech.KEY_FILE.exists()
+
+    def announce(self, board, tick):
+        """Board đang hiện tin xong việc và rảnh loa (dòng NOTICE): nói một câu. Không nói được thì board tự "ting"."""
+        if b"NOTICE" not in self.events:
+            self.asked = 0
+            return
+        now = time.time()
+        self.asked = self.asked or now
+        if self.ear.began and now - self.asked < POLITE:  # có thể đang gọi Mavis
+            return
+        self.events -= {b"NOTICE", b"HUSH"}
+        text = butler.finished([sec for at, sec in self.done if now - at < TOGETHER], time.localtime().tm_hour, self.said)
+        try:
+            if self.speak(board, tick, text, speech.LINES):
+                self.done, self.said = [], text
+        except (RuntimeError, TimeoutError) as e:
+            print("[báo xong]", e, flush=True)
+        self.ear.rest()
+
+    def speak(self, board, tick, text, folder=None):
         """Tạo tiếng rồi gửi sang board, board phát ngay từ đoạn đầu. Trả về True nếu gửi trọn."""
         if not speech.KEY_FILE.exists():
             return False
@@ -394,7 +419,7 @@ class Voice:
 
         def make():
             try:
-                done.put(speech.say(text))
+                done.put(speech.say(text, folder))
             except Exception as e:
                 done.put(RuntimeError(str(e)))
 

@@ -40,6 +40,9 @@ class Speech(unittest.TestCase):
             for t in "abc":
                 speech.say(t)
             self.assertEqual(len(list(speech.SAID.iterdir())), 2)
+            for t in "abc":
+                speech.say(t, Path(d) / "lines")
+            self.assertEqual(len(list((Path(d) / "lines").iterdir())), 3)  # câu báo xong việc thì không dọn
         self.assertEqual(len(speech.machine(tone)), 32000 + 8000)  # thêm 0,25 giây tiếng dội
         self.assertTrue(32000 < len(first) < 40000)  # bớt đoạn dội đã tắt hẳn
         self.assertLessEqual(np.abs(np.frombuffer(first, "<i2")).max(), 30200)

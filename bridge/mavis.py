@@ -454,14 +454,18 @@ class Sessions:
 
 # ---------------------------------------------------------------- thông báo
 
+JOB_DONE = "Xong việc rồi"
+
+
 class Notifier:
     """So trạng thái cũ và mới -> danh sách (loại, tiêu đề, nội dung). Loại: W chờ, D xong, L hạn mức."""
 
     def __init__(self):
         self.prev, self.busy_since, self.level, self.warned = {}, {}, {}, {}
+        self.done = []  # (lúc xong, số giây đã chạy) của việc xong ở lần sessions() vừa rồi
 
     def sessions(self, items, now=None):
-        now, notes = now or time.time(), []
+        now, notes, self.done = now or time.time(), [], []
         for s in items:
             old, sid = self.prev.get(s["id"]), s["id"]
             if s["state"] == BUSY and old in (None, IDLE):
@@ -470,7 +474,8 @@ class Notifier:
                 if s["state"] == WAITING:
                     notes.append(("W", "Claude cần cậu", f'{s["name"]}: {s["activity"]}'))
                 elif s["state"] == IDLE and now - self.busy_since.get(sid, now) >= MIN_BUSY_FOR_DONE:
-                    notes.append(("D", "Xong việc rồi", s["name"]))
+                    notes.append(("D", JOB_DONE, s["name"]))
+                    self.done.append((now, now - self.busy_since[sid]))
         self.prev = {s["id"]: s["state"] for s in items}
         return notes
 
@@ -534,9 +539,10 @@ def frame(items, usage):
     return msg + encode("E")
 
 
-def notice(n):
+def notice(n, spoken=False):
+    """spoken: board xin máy tính nói một câu thay cho tiếng "ting"."""
     title, text = english.notice(*n[1:])
-    return encode("N", n[0], clean(title, 30), clean(text, 110))
+    return encode("N", n[0], clean(title, 30), clean(text, 110), int(spoken))
 
 
 # ---------------------------------------------------------------- cổng USB
@@ -618,6 +624,7 @@ def main():
     while True:
         items = sessions.read()
         notes += notifier.sessions(items)
+        voice.done += notifier.done
         if usage.value and usage.fetched != seen:
             seen = usage.fetched
             notes += notifier.usage(usage.value, usage.fetched)
@@ -635,7 +642,8 @@ def main():
             voice.attach(board)
         try:
             voice.nexus.poll()
-            board.write((frame(items, usage) + plan(voice.nexus) + "".join(map(notice, notes)) + "LANG\n").encode("utf-8"))
+            news = "".join(notice(n, n[1] == JOB_DONE and voice.can_announce) for n in notes)
+            board.write((frame(items, usage) + plan(voice.nexus) + news + "LANG\n").encode("utf-8"))
             notes = []
             voice.worker.reap()
             voice.brain.reap()
@@ -658,6 +666,7 @@ def main():
                 if b"SNOOZE" in voice.events:
                     voice.events.discard(b"SNOOZE")
                     voice.nexus.snooze()
+                voice.announce(board, tick)
                 voice.overhear(board, tick, lambda: (items, usage))
                 time.sleep(0.03)
             while voice.again:

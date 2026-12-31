@@ -222,8 +222,13 @@ class Notes(unittest.TestCase):
         self.assertEqual(n.sessions(s(cd.WAITING), 105)[0][0], "W")
         self.assertEqual(n.sessions(s(cd.BUSY), 106), [])
         self.assertEqual(n.sessions(s(cd.IDLE), 120)[0][0], "D")
+        self.assertEqual(n.done, [(120, 20)])
         n.sessions(s(cd.BUSY), 130)
-        self.assertEqual(n.sessions(s(cd.IDLE), 133), [])
+        self.assertEqual((n.sessions(s(cd.IDLE), 133), n.done), ([], []))
+
+    def test_only_a_finished_job_is_spoken(self):
+        self.assertEqual(cd.notice(("D", cd.JOB_DONE, "A"), True), "N\tD\tXong việc rồi\tA\t1\n")
+        self.assertEqual(cd.notice(("L", "x", "y")), "N\tL\tx\ty\t0\n")
 
     def test_usage(self):
         n = cd.Notifier()

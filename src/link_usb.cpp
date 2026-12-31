@@ -134,7 +134,9 @@ void handle(char* s) {
     voice::answer(f[1][0] == '1', f[2], f[3]);
   } else if (!strcmp(f[0], "SAY") && n >= 2) {  // SAY 0: chỉ hỏi có được phát không; SAY <số mẫu>: bắt đầu
     const size_t samples = strtoul(f[1], nullptr, 10);
-    send(voice::canSpeak() && (!samples || audio::sayBegin(samples, ui::settings.volume)) ? "SAY OK\n" : "SAY NO\n");
+    const bool good = voice::canSpeak() && (!samples || audio::sayBegin(samples, ui::settings.volume));
+    if (good && samples && voice::state() == voice::OFF && !ui::reminding()) model.notice.askMs = 0;  // đang nói câu báo
+    send(good ? "SAY OK\n" : "SAY NO\n");
   } else if (!strcmp(f[0], "W") && n >= 4) {
     rawFrom = strtoul(f[1], nullptr, 10);
     rawBytes = strtoul(f[2], nullptr, 10) * 2;
@@ -216,6 +218,8 @@ void handle(char* s) {
     COPY(model.notice.title, f[2]);
     COPY(model.notice.text, f[3]);
     model.notice.ms = millis();
+    model.notice.spoken = n >= 5 && f[4][0] == '1';
+    model.notice.askMs = 0;
     model.notice.fresh = true;
   }
 }

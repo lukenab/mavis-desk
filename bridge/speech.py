@@ -13,6 +13,7 @@ import numpy as np
 VOICE_DIR = Path(os.environ.get("MAVIS_DATA") or Path(__file__).resolve().parent.parent / ".voice")
 KEY_FILE = VOICE_DIR / "eleven.key"
 SAID = VOICE_DIR / "said"  # tiếng đã tạo, câu nào lặp lại thì khỏi tốn credit
+LINES = VOICE_DIR / "lines"  # câu báo xong việc, dùng đi dùng lại nên không bao giờ dọn
 KEEP = 200                 # số câu giữ lại, khoảng 20 MB
 VOICE = "OesJMhCbWg0cas2cELY2"  # Mavis Butler, giọng tự thiết kế
 MODEL = "eleven_v4_turbo"       # tiếng về sau khoảng 1 giây; v3 mất 8 giây
@@ -108,15 +109,17 @@ def trim(pcm):
     return x.astype("<i2").tobytes()
 
 
-def say(text):
-    """Tiếng đã xử lý, sẵn sàng gửi sang board."""
-    file = SAID / (hashlib.sha1(f"{VOICE}|{MODEL}|1|{text}".encode()).hexdigest() + ".pcm")
+def say(text, folder=None):
+    """Tiếng đã xử lý, sẵn sàng gửi sang board. folder: nơi giữ tiếng, mặc định là SAID."""
+    folder = folder or SAID
+    file = folder / (hashlib.sha1(f"{VOICE}|{MODEL}|1|{text}".encode()).hexdigest() + ".pcm")
     if file.exists():
         file.touch()
         return trim(file.read_bytes())
     pcm = machine(eleven(text, load_key(), timeout=8))[:RATE * 2 * MAX_SECONDS]
-    SAID.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     file.write_bytes(pcm)
-    for old in sorted(SAID.glob("*.pcm"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
-        old.unlink(missing_ok=True)
+    if folder == SAID:
+        for old in sorted(SAID.glob("*.pcm"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
+            old.unlink(missing_ok=True)
     return trim(pcm)

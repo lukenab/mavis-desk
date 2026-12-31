@@ -289,6 +289,70 @@ class Conversation(unittest.TestCase):
 
 
 
+class JobDone(unittest.TestCase):
+    def announce(self, v, board, say=b"\1\0" * 9000):
+        v.attach(board)
+        with mock.patch.object(voice.speech, "KEY_FILE", mock.Mock(exists=lambda: True)), \
+             mock.patch.object(voice.speech, "say", side_effect=[say]) as made:
+            v.announce(board, lambda: None)
+        return made
+
+    def test_speaks_once_when_board_asks(self):
+        v, board = voice.Voice(), FakeBoard(0)
+        v.done = [(time.time(), 30)]
+        self.assertEqual(self.announce(v, board).call_count, 0)  # board chưa xin
+        v.events.add(b"NOTICE")
+        made = self.announce(v, board)
+        self.assertEqual(made.call_args[0][1], voice.speech.LINES)
+        self.assertEqual((board.heard, v.done, v.said), (b"\1\0" * 9000, [], made.call_args[0][0]))
+        self.assertEqual(self.announce(v, board).call_count, 0)
+
+    def test_counts_only_recent_jobs(self):
+        v, now = voice.Voice(), time.time()
+        for done, many in (([(now, 30), (now, 40)], True), ([(now - 500, 30), (now, 40)], False)):
+            v.done = done
+            v.link = None
+            v.events.add(b"NOTICE")
+            board = FakeBoard(0)
+            v.attach(board)
+            v.events.add(b"NOTICE")
+            text = self.announce(v, board).call_args[0][0]
+            self.assertEqual(text == voice.butler.DONE_MANY, many)
+
+    def test_lets_a_speaker_finish_first(self):
+        v, board = voice.Voice(), FakeBoard(0)
+        v.attach(board)
+        v.events.add(b"NOTICE")
+        v.ear.began = time.time()
+        self.assertEqual(self.announce(v, board).call_count, 0)
+        self.assertIn(b"NOTICE", v.events)
+        v.asked -= voice.POLITE + 1
+        self.assertEqual(self.announce(v, board).call_count, 1)
+
+    def test_failure_leaves_it_to_the_board(self):
+        for board, say in ((FakeBoard(0, muted=True), b"\1\0"), (FakeBoard(0), RuntimeError("mất mạng"))):
+            v = voice.Voice()
+            v.attach(board)
+            v.done = [(time.time(), 30)]
+            v.events.add(b"NOTICE")
+            self.announce(v, board, say)
+            self.assertEqual((board.heard, len(v.done), v.events & {b"NOTICE"}), (b"", 1, set()))
+
+    def test_lines(self):
+        b = voice.butler
+        self.assertEqual([b.finished([9, 9], 10), b.finished([1500], 10), b.finished([9], 23), b.finished([9], 4)],
+                         [b.DONE_MANY, b.DONE_LONG, b.DONE_LATE, b.DONE_LATE])
+        said, last = [], ""
+        for _ in range(3000):
+            line = b.finished([9], 10, last)
+            self.assertNotEqual(line, last)
+            said.append(line)
+            last = line
+        self.assertEqual(set(said), set(b.DONE + b.DONE_WRY))
+        self.assertTrue(400 < sum(x in b.DONE_WRY for x in said) < 800)
+        self.assertNotEqual(b.finished([1500], 23, b.DONE_LONG), b.DONE_LONG)
+
+
 class Calling(unittest.TestCase):
     def test_name(self):
         for heard, rest in (("Mavis, what is Nexus doing?", "what is Nexus doing"), ("Hey Mavis.", ""), ("Marvis ơi", ""),

@@ -14,7 +14,7 @@
 - **Several sessions at once**: the home page lists two active sessions and counts them all; the jobs page shows up to four
 - **Sub agents**: how many are running, shown as small helpers under the mascot; open a session to see what up to three of them are doing
 - **Background commands**: a session stays "working" until its background commands finish. Dev servers, and commands that run over 10 minutes without new output, are not counted.
-- **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done.
+- **Alerts**: on-screen notice when Claude needs you, when a job finishes, when usage reaches 80% or 95%, and once per window when a limit is on course to run out early. The RGB LED blinks amber while Claude is waiting and pulses green when a job is done. With voice set up, Mavis says a short line when a job finishes ("The work is done, sir.") instead of chiming.
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state
 - **Voice questions (optional)**: say "Mavis" followed by your question, or tap the mascot, and ask in English or Vietnamese about your limits, running sessions, one session by name, or the date and time. These are answered on your PC and use no Claude tokens. Any other question goes to Claude Haiku through your signed-in Claude plan: it uses a little of your limit, and stops when less than 10% of the 5-hour or 5% of the weekly window is left. Haiku can only talk; it cannot open files or run commands. Speech is recognized on your PC, so only the text of such a question is sent. Answers appear in English, in the manner of a butler.
@@ -89,7 +89,7 @@ Needs an [ElevenLabs](https://elevenlabs.io) account; the free plan works with a
 2. Create an API key with only **Text to Speech** access and a credit limit.
 3. Run `python tools/eleven_voice.py` and paste the key when asked. It is stored encrypted for your Windows account.
 
-An answer costs about half a credit per character, and repeated sentences are reused from `.voice/said`. Speech starts 1.5 to 3 seconds after the text. Without a key, a network connection, or credits, you still get the text.
+An answer costs about half a credit per character, and repeated sentences are reused from `.voice/said`. The 12 lines for finished jobs are created once, on first use, and kept in `.voice/lines`; edit them in `bridge/butler.py`. If a line cannot be spoken within 4 seconds, the board chimes. Speech starts 1.5 to 3 seconds after the text. Without a key, a network connection, or credits, you still get the text.
 
 ### Schedule from Nexus (optional)
 

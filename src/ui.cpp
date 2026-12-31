@@ -556,9 +556,10 @@ void tapSetup(int x, int y) {
 
 bool noticeVisible() {
   if (reminding()) return false;
-  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying()) return false;
   const Notice& n = model.notice;
   if (!n.kind) return false;
+  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK) return false;
+  if (voice::state() == voice::ANSWER && (audio::saying() || (n.spoken && n.fresh))) return false;  // đừng che câu trả lời
   const uint32_t age = millis() - n.ms;
   if (n.kind == 'W') return age < 1500 || attention();  // giữ tới khi cậu xử lý hoặc chạm
   return age < 10000;
@@ -612,6 +613,15 @@ void closeReminder(bool snooze) {
   if (snooze) link_usb::send("SNOOZE\n");
 }
 
+void closeNotice() {
+  model.notice.kind = 0;
+  model.notice.askMs = 0;
+  if (voice::state() == voice::OFF && audio::saying()) {  // đang nói câu báo xong việc
+    audio::sayStop();
+    link_usb::send("HUSH\n");
+  }
+}
+
 void drawNotice(LGFX_Sprite& g) {
   const Notice& n = model.notice;
   const uint16_t c = n.kind == 'D' ? GREEN : AMBER;
@@ -655,7 +665,7 @@ void init(void (*onSettings)()) {
 void swipe(int dir) {
   if (reminding()) return closeReminder(false);
   if (noticeVisible()) {
-    model.notice.kind = 0;
+    closeNotice();
     return;
   }
   detailId[0] = 0;
@@ -663,14 +673,14 @@ void swipe(int dir) {
 }
 
 void goHome() {
-  model.notice.kind = 0;
+  if (!model.notice.spoken || !(model.notice.fresh || model.notice.askMs)) closeNotice();  // tin chưa kịp nói thì để dành
   detailId[0] = 0;
   page = HOME;
 }
 
 void nextPage() {
   if (reminding()) return closeReminder(false);
-  model.notice.kind = 0;
+  closeNotice();
   detailId[0] = 0;
   page = (page + 1) % PAGE_COUNT;
 }
@@ -681,7 +691,7 @@ void tap(int x, int y) {
     return;
   }
   if (noticeVisible()) {
-    model.notice.kind = 0;
+    closeNotice();
     return;
   }
   if (y >= NAV_Y - 4) {

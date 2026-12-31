@@ -106,8 +106,15 @@ static void playSound(audio::Sound s) {
 
 // Mỗi thông báo mới kêu một lần
 static void playNotice() {
-  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying()) {
-    model.notice.ms = millis();  // đợi cậu nói xong, hoặc Mavis đọc xong, mới báo
+  constexpr uint32_t ASK_MS = 4000;  // máy tính không nói được trong chừng này thì "ting"
+  Notice& note = model.notice;
+  const bool talking = voice::state() != voice::OFF && note.spoken && (note.fresh || note.askMs);
+  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying() || talking) {
+    note.ms = millis();  // đợi cậu nói xong, hoặc Mavis đọc xong, mới báo
+    if (note.askMs) {    // cậu vừa gọi Mavis: nói chuyện xong rồi xin lại
+      note.askMs = 0;
+      note.fresh = true;
+    }
     return;
   }
   if (model.reminder.fresh) {
@@ -118,9 +125,20 @@ static void playNotice() {
     model.notice.ms = millis();  // lời nhắc đang hiện, tin khác chờ
     return;
   }
-  if (!model.notice.fresh) return;
-  model.notice.fresh = false;
-  const char k = model.notice.kind;
+  if (note.askMs) {
+    if (millis() - note.askMs < ASK_MS) return;
+    note.askMs = 0;
+  } else {
+    if (!note.fresh) return;
+    note.fresh = false;
+    if (!note.kind) return;  // cậu đã đóng
+    if (note.spoken && voice::maySpeak()) {
+      note.askMs = stamp();
+      link_usb::send("NOTICE\n");
+      return;
+    }
+  }
+  const char k = note.kind;
   playSound(k == 'W' ? audio::SND_WAITING : k == 'D' ? audio::SND_DONE : audio::SND_LIMIT);
 }
 

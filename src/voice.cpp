@@ -91,8 +91,10 @@ void answer(bool good, const char* h, const char* t) {
   go(ANSWER);
 }
 
+bool maySpeak() { return audio::ready() && ui::settings.speak && ui::settings.volume && !ui::quietNow(); }
+
 bool canSpeak() {
-  return (now == ANSWER || ui::reminding()) && audio::ready() && ui::settings.speak && ui::settings.volume && !ui::quietNow();
+  return (now == ANSWER || ui::reminding() || (now == OFF && model.notice.askMs)) && maySpeak();
 }
 
 void poll() {

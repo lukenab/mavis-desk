@@ -16,7 +16,8 @@ void close();     // hủy khi đang nghe hoặc đang chờ, đóng câu trả 
 void clear();     // bỏ câu trả lời đang hiện, nhường chỗ cho lời nhắc
 void stopMic();   // máy tính báo cậu đã nói xong
 void answer(bool ok, const char* heard, const char* text);
-bool canSpeak();  // đang hiện câu trả lời và được phép phát tiếng
+bool maySpeak();  // cài đặt và giờ giấc cho phép đọc
+bool canSpeak();  // đang có câu trả lời, lời nhắc hoặc tin báo để đọc, và được phép đọc
 void poll();
 extern bool ok;
 extern char heard[200], text[500];
