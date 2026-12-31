@@ -1,6 +1,7 @@
 """Đăng nhập Comfort Cloud cho Mavis rồi đọc thử trạng thái máy lạnh. Không bật tắt gì.
 
-python tools/panasonic_login.py           đăng nhập
+python tools/panasonic_login.py           đăng nhập bằng email và mật khẩu
+python tools/panasonic_login.py --apple   đăng nhập bằng Apple, trong cửa sổ trình duyệt
 python tools/panasonic_login.py --status  chỉ đọc trạng thái
 """
 import getpass
@@ -21,7 +22,11 @@ def show(found):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     try:
-        if "--status" not in sys.argv:
+        if "--apple" in sys.argv:
+            print("Đang mở cửa sổ đăng nhập Apple. Đăng nhập xong cửa sổ sẽ tự đóng. Có 10 phút.")
+            climate.call(climate.apple_login)
+            print("Đăng nhập được. Phiên đã mã hóa và lưu trên máy này.")
+        elif "--status" not in sys.argv:
             email = input("Email Panasonic: ").strip()
             print("Gõ mật khẩu rồi bấm Enter. Chữ sẽ không hiện ra, đó là bình thường.")
             who = email, getpass.getpass("Mật khẩu: ")

@@ -3,8 +3,10 @@ import sandbox  # noqa: F401 (phải đứng đầu)
 import base64
 import importlib.util
 import json
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 import climate
@@ -74,6 +76,22 @@ class ClimateTest(unittest.TestCase):
         self.assertEqual(self.status(), [dict(name="Phòng ngủ", on=True, target=26, inside=28, mode="Cool")])
         self.assertEqual(self.refreshed, 0)
 
+    def test_apple(self):
+        from aio_panasonic_comfort_cloud import panasonicauthentication as pa
+
+        async def new_token(auth, code, verifier):
+            self.sent.append(code)
+            auth._settings.set_token(token(3600), "apple-refresh", time.time() + 3600, "s")
+
+        async def capture(http, url, prefix):
+            self.assertIn("&connection=apple", url)
+            return prefix + "android/com.panasonic.ACCsmart/callback?code=abc&state=x"
+        with mock.patch.object(pa.PanasonicAuthentication, "_request_new_token", new_token):
+            climate.call(lambda c, ex: climate.apple_login(c, ex, capture))
+        self.assertEqual(self.sent, ["abc"])
+        self.assertIn("apple-refresh", climate.speech.load_key(climate.FILE))
+        self.assertEqual(len(self.status()), 1)
+
     def test_expired_token_is_renewed_and_kept(self):
         self.login()
         d = json.loads(climate.speech.load_key(climate.FILE))
@@ -83,6 +101,29 @@ class ClimateTest(unittest.TestCase):
         self.status()
         self.assertEqual(self.refreshed, 1)
         self.assertIn("refresh-2", climate.speech.load_key(climate.FILE))
+
+    def test_window_catches_the_redirect(self):
+        """Edge hoặc Chrome thật, chạy ẩn, với trang giả trên máy này chuyển sang địa chỉ của ứng dụng."""
+        import aiohttp
+
+        class Page(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302 if self.path == "/done" else 200)
+                if self.path == "/done":
+                    self.send_header("Location", climate.REDIRECT + "x/callback?code=one-time")
+                self.end_headers()
+                self.wfile.write(b"" if self.path == "/done" else b"<script>setTimeout(()=>location='/done',1500)</script>")
+
+            def log_message(self, *a): pass
+        server = HTTPServer(("127.0.0.1", 0), Page)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        async def go():
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1)) as http:  # cậu gõ lâu hơn giới hạn mạng vẫn được
+                return await climate.login_window.capture(http, f"http://127.0.0.1:{server.server_port}/", climate.REDIRECT, 15, ["--headless=new"])
+        self.assertEqual(climate.asyncio.run(go()), climate.REDIRECT + "x/callback?code=one-time")
 
     def test_never_logs_in_by_itself(self):
         self.assertRaises(climate.NeedLogin, self.status)

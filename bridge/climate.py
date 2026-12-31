@@ -7,6 +7,7 @@ import re
 import sys
 from pathlib import Path
 
+import login_window
 import speech
 
 LIBRARY = Path(__file__).resolve().parent.parent / ".climate/env/Lib/site-packages"
@@ -14,6 +15,7 @@ if str(LIBRARY) not in sys.path:
     sys.path.append(str(LIBRARY))  # để cuối, không che thư viện sẵn có của Mavis
 
 FILE = speech.VOICE_DIR / "panasonic.key"
+REDIRECT = "panasonic-iot-cfc://authglb.digital.panasonic.com/"  # ứng dụng điện thoại nhận kết quả đăng nhập ở đây
 TIMEOUT = 25  # giây cho mỗi lần gọi
 
 
@@ -55,6 +57,8 @@ def library():
 
 def explain(e):
     """Lỗi gọn cho người đọc, không chép nội dung trả về vì có thể kèm mã phiên."""
+    if isinstance(e, login_window.Closed):
+        return f"Chưa đăng nhập xong: {e}."
     if isinstance(e, NeedLogin):
         return "Chưa đăng nhập, hoặc phiên đã hết hạn. Chạy lại lệnh đăng nhập."
     name, text = type(e).__name__, str(e)
@@ -87,6 +91,16 @@ async def login(client, exceptions, email_password, otp):
     except exceptions.MFARequiredError:
         await auth.verify_mfa(otp())
         await auth._retrieve_client_acc()
+    await client._get_groups()
+
+
+async def apple_login(client, exceptions, capture=login_window.capture):
+    """Cậu tự đăng nhập Apple trong cửa sổ trình duyệt. Mavis chỉ nhận mã dùng một lần ở cuối, không thấy mật khẩu."""
+    await client._settings.is_ready()
+    url, verifier = client.get_browser_authorization_url()
+    back = await capture(client._client, url + "&connection=apple", REDIRECT)
+    client._settings._refresh_token = client._settings._access_token = None
+    await client.authentication.complete_browser_authentication(back, verifier)
     await client._get_groups()
 
 
