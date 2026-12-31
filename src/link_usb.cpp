@@ -189,6 +189,28 @@ void handle(char* s) {
     model.waiting = inWaiting;
     model.agents = inAgents;
     model.rxMs = stamp();
+  } else if (!strcmp(f[0], "P") && n >= 2) {  // P <còn mấy việc hôm nay, -1 = chưa kết nối Nexus> rồi từng cặp <lúc> <tên>
+    Plan& p = model.plan;
+    p.known = atoi(f[1]) >= 0;
+    p.today = max(0, atoi(f[1]));
+    p.count = min((n - 2) / 2, MAX_PLAN);
+    for (int i = 0; i < p.count; i++) {
+      COPY(p.rows[i].at, f[2 + i * 2]);
+      COPY(p.rows[i].name, f[3 + i * 2]);
+    }
+  } else if (!strcmp(f[0], "R") && n >= 5) {  // R <lúc> <im lặng> <tiêu đề> <tên việc> <còn được nhắc lại>
+    Reminder& r = model.reminder;
+    voice::clear();
+    ui::goHome();
+    r.at = strtoul(f[1], nullptr, 10);
+    r.silent = f[2][0] == '1';
+    COPY(r.title, f[3]);
+    COPY(r.text, f[4]);
+    r.snooze = n < 6 || f[5][0] == '1';
+    r.ms = millis();
+    r.on = r.fresh = true;
+  } else if (!strcmp(f[0], "TAP") && n >= 3) {  // như chạm màn hình, để thử từ máy tính
+    ui::tap(atoi(f[1]), atoi(f[2]));
   } else if (!strcmp(f[0], "N") && n >= 4) {
     model.notice.kind = f[1][0];
     COPY(model.notice.title, f[2]);

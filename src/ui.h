@@ -21,5 +21,6 @@ void nextPage();
 void goHome();  // về trang Chính, đóng thông báo
 void draw(LGFX_Sprite& g, float t);
 bool quietNow();   // đang trong giờ im lặng
+bool reminding();  // đang hiện lời nhắc lịch
 bool attention();  // có phiên đang chờ cậu
 }  // namespace ui

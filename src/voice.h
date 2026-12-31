@@ -13,6 +13,7 @@ void follow(int step);  // cậu hỏi tiếp không gọi tên. 1: đang nói, 
 void keepEar();   // máy tính vừa xin nghe tiếp
 bool earOpen();   // đang mở mic chờ gọi tên
 void close();     // hủy khi đang nghe hoặc đang chờ, đóng câu trả lời
+void clear();     // bỏ câu trả lời đang hiện, nhường chỗ cho lời nhắc
 void stopMic();   // máy tính báo cậu đã nói xong
 void answer(bool ok, const char* heard, const char* text);
 bool canSpeak();  // đang hiện câu trả lời và được phép phát tiếng

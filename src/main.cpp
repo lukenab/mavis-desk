@@ -74,7 +74,9 @@ static void updateLed(float t) {
   if (audio::recording() || voice::state() == voice::LISTEN) {
     r = 60;  // đang thu mic
   } else if (ui::settings.led && link_usb::online()) {
-    if (ui::attention()) {
+    if (ui::reminding()) {
+      if (fmodf(t, 1.f) < 0.5f) g = 25, b = 35;
+    } else if (ui::attention()) {
       if (fmodf(t, 1.f) < 0.5f) r = 40, g = 18;
     } else if (model.notice.kind == 'D' && millis() - model.notice.ms < 5000) {
       g = (uint8_t)(20 + 15 * sinf(t * 6.f));
@@ -90,16 +92,8 @@ static void updateLed(float t) {
   prev = now;
 }
 
-// Mỗi thông báo mới kêu một lần; dòng SOUND/MUTED để kiểm tra qua USB, cầu nối bỏ qua
-static void playNotice() {
-  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying()) {
-    model.notice.ms = millis();  // đợi cậu nói xong, hoặc Mavis đọc xong, mới báo
-    return;
-  }
-  if (!model.notice.fresh) return;
-  model.notice.fresh = false;
-  const char k = model.notice.kind;
-  const audio::Sound s = k == 'W' ? audio::SND_WAITING : k == 'D' ? audio::SND_DONE : audio::SND_LIMIT;
+// Dòng SOUND/MUTED để kiểm tra qua USB, cầu nối bỏ qua
+static void playSound(audio::Sound s) {
   if (ui::quietNow() || !ui::settings.volume || !audio::ready()) {
     link_usb::send("MUTED\n");
     return;
@@ -108,6 +102,26 @@ static void playNotice() {
   char b[16];
   snprintf(b, sizeof(b), "SOUND %d\n", (int)s);
   link_usb::send(b);
+}
+
+// Mỗi thông báo mới kêu một lần
+static void playNotice() {
+  if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying()) {
+    model.notice.ms = millis();  // đợi cậu nói xong, hoặc Mavis đọc xong, mới báo
+    return;
+  }
+  if (model.reminder.fresh) {
+    model.reminder.fresh = false;
+    if (!model.reminder.silent) playSound(audio::SND_WAITING);
+  }
+  if (ui::reminding()) {
+    model.notice.ms = millis();  // lời nhắc đang hiện, tin khác chờ
+    return;
+  }
+  if (!model.notice.fresh) return;
+  model.notice.fresh = false;
+  const char k = model.notice.kind;
+  playSound(k == 'W' ? audio::SND_WAITING : k == 'D' ? audio::SND_DONE : audio::SND_LIMIT);
 }
 
 void setup() {

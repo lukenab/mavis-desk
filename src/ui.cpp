@@ -339,6 +339,21 @@ void activeJobs(LGFX_Sprite& g, int x, int w) {
   }
 }
 
+// Lúc rảnh: ba việc sắp tới trên Nexus
+void upcoming(LGFX_Sprite& g, int x, int w) {
+  put(g, f15, x, 33, TEAL, tr("Sắp tới", "Coming up"), 120);
+  if (model.plan.today) {
+    char b[24];
+    snprintf(b, sizeof(b), tr("hôm nay %d", "%d today"), model.plan.today);
+    putRight(g, f12, x + w, 36, DIM, b);
+  }
+  for (int i = 0; i < model.plan.count; i++) {
+    const int y = 55 + i * 20;
+    put(g, f12, x, y, i ? DIM : TEAL, model.plan.rows[i].at);
+    put(g, f12, x + 44, y, TEXT, model.plan.rows[i].name, w - 44);
+  }
+}
+
 void drawHome(LGFX_Sprite& g, float t) {
   header(g, tr("Trợ lý Claude", "Claude Assistant"));
   const bool on = link_usb::online();
@@ -363,6 +378,8 @@ void drawHome(LGFX_Sprite& g, float t) {
   } else if (!on) {
     put(g, f15, X, 42, RED, tr("Mất kết nối", "Disconnected"), TW);
     wrap(g, f12, X, 66, TW, 3, 16, DIM, tr("Cậu cắm cáp USB và chạy cầu nối trên máy tính nhé.", "Plug in the USB cable and start the bridge on your PC."));
+  } else if (!model.active && model.plan.count) {
+    upcoming(g, X, TW);
   } else if (!j) {
     put(g, f15, X, 42, GREEN, tr("Đang rảnh", "Idle"), TW);
     wrap(g, f12, X, 66, TW, 3, 16, DIM, tr("Chưa có phiên Claude nào đang mở.", "No Claude session is open."));
@@ -538,12 +555,61 @@ void tapSetup(int x, int y) {
 }
 
 bool noticeVisible() {
+  if (reminding()) return false;
   if (voice::state() == voice::LISTEN || voice::state() == voice::THINK || audio::saying()) return false;
   const Notice& n = model.notice;
   if (!n.kind) return false;
   const uint32_t age = millis() - n.ms;
   if (n.kind == 'W') return age < 1500 || attention();  // giữ tới khi cậu xử lý hoặc chạm
   return age < 10000;
+}
+
+constexpr int BTN_Y = 132, BTN_H = 34, SNOOZE_X = 26, SNOOZE_W = 164, CLOSE_X = 198, CLOSE_W = 98;
+
+void drawReminder(LGFX_Sprite& g) {
+  const Reminder& r = model.reminder;
+  g.fillRoundRect(12, 40, 296, 138, 10, BG);
+  g.fillRoundRect(14, 42, 292, 134, 9, CARD);
+  g.drawRoundRect(13, 41, 294, 136, 10, TEAL);
+  g.drawRoundRect(14, 42, 292, 134, 9, TEAL);
+  char b[48];
+  const uint32_t now = nowEpoch();
+  if (!r.at || !now) {
+    strlcpy(b, r.title, sizeof(b));
+  } else if (r.at > now) {
+    const unsigned m = (r.at - now + 59) / 60;
+    if (m < 60) snprintf(b, sizeof(b), tr("Còn %u phút", "In %u min"), m);
+    else snprintf(b, sizeof(b), tr("Còn %s", "In %s"), span(m * 60).c_str());
+  } else if (now - r.at < 60) {
+    strcpy(b, tr("Tới giờ rồi", "It is time"));
+  } else {
+    snprintf(b, sizeof(b), tr("Đã qua %u phút", "%u min ago"), (unsigned)((now - r.at) / 60));
+  }
+  put(g, f15, 26, 51, TEAL, b, 220);
+  if (r.at) {
+    const uint32_t s = (uint32_t)((int64_t)r.at + model.tz) % 86400;
+    snprintf(b, sizeof(b), "%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60));
+    putRight(g, f12, 296, 53, DIM, b);
+  }
+  wrap(g, f15, 26, 76, 268, 2, 19, TEXT, r.text);
+  if (!r.snooze) {
+    g.fillRoundRect(SNOOZE_X, BTN_Y, CLOSE_X + CLOSE_W - SNOOZE_X, BTN_H, 7, LINE);
+    putCenter(g, f12, (SNOOZE_X + CLOSE_X + CLOSE_W) / 2, BTN_Y + 10, TEXT, tr("Đóng", "Close"));
+    return;
+  }
+  g.fillRoundRect(SNOOZE_X, BTN_Y, SNOOZE_W, BTN_H, 7, LINE);
+  g.fillRoundRect(CLOSE_X, BTN_Y, CLOSE_W, BTN_H, 7, LINE);
+  putCenter(g, f12, SNOOZE_X + SNOOZE_W / 2, BTN_Y + 10, TEXT, tr("Nhắc lại sau 10 phút", "Again in 10 min"));
+  putCenter(g, f12, CLOSE_X + CLOSE_W / 2, BTN_Y + 10, TEXT, tr("Đóng", "Close"));
+}
+
+void closeReminder(bool snooze) {
+  model.reminder.on = model.reminder.fresh = false;
+  if (audio::saying()) {
+    audio::sayStop();
+    link_usb::send("HUSH\n");
+  }
+  if (snooze) link_usb::send("SNOOZE\n");
 }
 
 void drawNotice(LGFX_Sprite& g) {
@@ -567,6 +633,11 @@ bool quietNow() {
   return h >= QUIET_FROM || h < QUIET_TO;
 }
 
+bool reminding() {
+  constexpr uint32_t REMIND_MS = 600000;  // không ai chạm thì tự đóng, bằng thời gian "nhắc lại sau"
+  return model.reminder.on && millis() - model.reminder.ms < REMIND_MS && voice::state() == voice::OFF && link_usb::online();
+}
+
 bool attention() {
   if (!link_usb::online()) return false;
   for (int i = 0; i < model.jobCount; i++)
@@ -582,6 +653,7 @@ void init(void (*onSettings)()) {
 }
 
 void swipe(int dir) {
+  if (reminding()) return closeReminder(false);
   if (noticeVisible()) {
     model.notice.kind = 0;
     return;
@@ -597,12 +669,17 @@ void goHome() {
 }
 
 void nextPage() {
+  if (reminding()) return closeReminder(false);
   model.notice.kind = 0;
   detailId[0] = 0;
   page = (page + 1) % PAGE_COUNT;
 }
 
 void tap(int x, int y) {
+  if (reminding()) {  // chạm trượt ra ngoài hai nút thì bỏ qua, khỏi mất lời nhắc
+    if (y >= BTN_Y - 6 && y < BTN_Y + BTN_H + 8) closeReminder(model.reminder.snooze && x < (SNOOZE_X + SNOOZE_W + CLOSE_X) / 2);
+    return;
+  }
   if (noticeVisible()) {
     model.notice.kind = 0;
     return;
@@ -642,6 +719,7 @@ void draw(LGFX_Sprite& g, float t) {
   else if (page == JOBS) drawJobs(g);
   else drawSetup(g);
   nav(g);
-  if (noticeVisible()) drawNotice(g);
+  if (reminding()) drawReminder(g);
+  else if (noticeVisible()) drawNotice(g);
 }
 }  // namespace ui

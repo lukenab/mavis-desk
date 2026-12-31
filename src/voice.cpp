@@ -70,6 +70,12 @@ void close() {
   go(OFF);
 }
 
+void clear() {
+  if (now != ANSWER) return;
+  audio::sayStop();
+  go(OFF);
+}
+
 void stopMic() {
   if (now != LISTEN || passive) return;
   audio::stopRecord();
@@ -86,7 +92,7 @@ void answer(bool good, const char* h, const char* t) {
 }
 
 bool canSpeak() {
-  return now == ANSWER && audio::ready() && ui::settings.speak && ui::settings.volume && !ui::quietNow();
+  return (now == ANSWER || ui::reminding()) && audio::ready() && ui::settings.speak && ui::settings.volume && !ui::quietNow();
 }
 
 void poll() {

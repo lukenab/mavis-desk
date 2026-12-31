@@ -40,6 +40,20 @@ struct Notice {
   bool fresh;  // vừa tới, chưa phát âm báo
 };
 
+struct Reminder {  // tới giờ một việc trên Nexus, hiện tới khi cậu chạm
+  bool on, silent, fresh, snooze;  // snooze: còn được nhắc lại
+  uint32_t at;  // epoch, 0 = không có giờ, dùng title
+  char title[100], text[350];
+  uint32_t ms;
+};
+
+constexpr int MAX_PLAN = 3;
+struct Plan {
+  bool known;  // đã kết nối Nexus
+  int today, count;
+  struct { char at[20], name[130]; } rows[MAX_PLAN];
+};
+
 constexpr int MAX_JOBS = 4;
 
 struct Model {
@@ -52,6 +66,8 @@ struct Model {
   int32_t tz;
   uint32_t rxMs;  // lần cuối nhận trọn một gói, 0 = chưa từng
   Notice notice;
+  Reminder reminder;
+  Plan plan;
 };
 
 extern Model model;
