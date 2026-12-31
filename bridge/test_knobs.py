@@ -1,6 +1,7 @@
 """python -m unittest discover -s bridge"""
 import sandbox  # noqa: F401 (phải đứng đầu)
 import unittest
+from unittest import mock
 
 import knobs
 import voice
@@ -36,13 +37,25 @@ class Parse(unittest.TestCase):
         }.items():
             for q in asked:
                 with self.subTest(q):
-                    self.assertEqual(knobs.understand(q, voice.fold), want, q)
+                    self.assertEqual(knobs.understand(q, voice.fold)[1:], want, q)
+
+    def test_whose(self):
+        for mine, asked in ((False, ("Volume up", "Mavis, volume up", "Can you turn the volume up?", "Tăng âm lượng máy tính", "Louder", "Mute",
+                                     "Turn down my computer's volume", "Tăng độ sáng màn hình máy tính của tui", "Giảm âm lượng máy tính",
+                                     "Set the laptop brightness to 40", "Âm lượng máy tính bao nhiêu")),
+                            (True, ("Lower your volume", "Speak up", "You're too loud", "Nói nhỏ lại", "Giảm âm lượng của Mavis",
+                                    "Mavis, dim your screen", "Mute yourself", "Tăng độ sáng của cậu"))):
+            for q in asked:
+                with self.subTest(q):
+                    self.assertEqual(knobs.understand(q, voice.fold)[0], mine)
+        self.assertEqual(knobs.understand("Tăng âm lượng máy tính", voice.fold), (False, V, "up", 20))
+        self.assertEqual(knobs.understand("Âm lượng máy tính bao nhiêu", voice.fold), (False, V, "ask", None))
 
     def test_leaves_the_rest_alone(self):
         for q in ("How bright is the sun?", "What is Nexus doing?", "Tắt âm báo tới 7 giờ sáng mai", "What time is it?", "Tắt màn hình", "",
                   "Turn off the screen", "Turn it off", "Còn bao nhiêu hạn mức", "How much of my limit is left?", "Sáng nay tôi có gì",
                   "Who invented the speaker?", "Tôi học tiếng Anh", "Mở nhạc đi", "What do I have today?", "Hôm nay tôi có việc gì", "Tối nay",
-                  "Volume and brightness up", "Volume 20 or 30", "Lower", "Tôi đi", "Tối qua", "Nhớ lại đi", "How are you", "The dark side", "Up", "It is a bit much"):
+                  "Volume and brightness up", "Volume 20 or 30", "Lower", "Tôi đi", "Tối qua", "Nhớ lại đi", "How are you", "Tắt máy tính", "Turn off the computer", "Tắt máy", "Your computer", "The dark side", "Up", "It is a bit much"):
             with self.subTest(q):
                 self.assertIsNone(knobs.understand(q, voice.fold), q)
 
@@ -63,26 +76,59 @@ class Fake:
         return b"SET %d %d %d" % (self.v, self.b, self.loud)
 
 
+class Loudspeaker:
+    level, muted = 60, False
+
+    def __enter__(self): return self
+    def __exit__(self, *_): pass
+    def get(self): return self.level, self.muted
+    def set(self, n): type(self).level = n
+    def mute(self, on): type(self).muted = on
+
+
 class Adjust(unittest.TestCase):
     def say(self, board, q):
         v = voice.Voice()
         v.link = board
-        return v.consider(lambda: None, q, lambda: ([], None))[1:]
+        return v.consider(lambda: None, q, lambda: ([], None))
 
-    def test_changes_and_reports_the_real_level(self):
+    def test_computer_volume(self):
+        with mock.patch.object(voice.pc, "Speaker", Loudspeaker):
+            for q, shown, volume, muted in (
+                    ("volume up", "Computer volume at 80%, sir.", 80, False), ("tăng âm lượng", "Computer volume at 100%, sir.", 100, False),
+                    ("louder", "Computer volume already at 100%, sir.", 100, False), ("volume 35", "Computer volume at 35%, sir.", 35, False),
+                    ("mute", "Your computer is now muted, sir.", 35, True), ("mute", "Your computer is already muted, sir.", 35, True),
+                    ("quieter", "Your computer is already muted, sir.", 35, True),
+                    ("what's the volume", "Your computer is already muted, sir.".replace(" already", ""), 35, True),
+                    ("unmute", "Computer volume at 35%, sir.", 35, False), ("what's the volume", "Computer volume at 35%, sir.", 35, False),
+                    ("tắt tiếng", "Your computer is now muted, sir.", 35, True), ("volume 50", "Computer volume at 50%, sir.", 50, False),
+                    ("volume 0", "Your computer is now muted, sir.", 50, True)):
+                self.assertEqual((self.say(None, q)[1], Loudspeaker.level, Loudspeaker.muted), (shown, volume, muted), q)
+
+    def test_every_screen_moves_from_its_own_level(self):
+        levels = [100, 60]
+
+        def screens(change):
+            levels[:] = map(change, levels)
+            return list(levels)
+        with mock.patch.object(voice.pc, "screens", screens):
+            self.assertEqual(self.say(None, "dim the screen"), (True, "Screen brightness at 80% and 40%, sir.",
+                                                                "Screen brightness at 80 percent and 40 percent, sir."))
+            self.assertEqual(self.say(None, "độ sáng 30")[1], "Screen brightness at 30%, sir.")
+            self.assertEqual(self.say(None, "brightness 30")[1], "Screen brightness already at 30%, sir.")
+            self.assertEqual((self.say(None, "what's the brightness")[1], levels), ("Screen brightness at 30%, sir.", [30, 30]))
+
+    def test_trouble_with_the_computer_is_said(self):
+        with mock.patch.object(voice.pc, "Speaker", side_effect=OSError("x")), mock.patch.object(voice.pc, "screens", return_value=[]):
+            self.assertEqual(self.say(None, "volume up")[:2], (False, "I cannot change your computer's volume, sir."))
+            self.assertEqual(self.say(None, "brighter")[:2], (False, "I cannot change your computer's brightness, sir."))
+
+    def test_board_only_when_asked(self):
         b = Fake()
-        for q, shown, volume in (("volume up", "Volume at 80%, sir.", 80), ("volume up", "Volume at 100%, sir.", 100),
-                                 ("louder", "Volume already at 100%, sir.", 100), ("set the volume to 35", "Volume at 35%, sir.", 35),
-                                 ("mute", "Muted, sir.", 0), ("mute", "Already muted, sir.", 0), ("quieter", "Already muted, sir.", 0),
-                                 ("what's the volume", "I am muted, sir.", 0), ("unmute", "Volume at 35%, sir.", 35),
-                                 ("turn it down", "Volume at 20%, sir.", 20), ("turn it down", "Volume at 10%, sir.", 10),
-                                 ("turn it down", "Volume already at 10%, sir.", 10), ("tăng âm lượng 50", "Volume at 50%, sir.", 50),
-                                 ("tăng âm lượng 20", "Volume at 70%, sir.", 70), ("volume 0", "Muted, sir.", 0)):
-            self.assertEqual((self.say(b, q)[0], b.v), (shown, volume), q)
-        self.assertEqual(b.b, 78)
-        self.assertEqual(self.say(b, "brighter"), ("Brightness at 100%, sir.", "Brightness at 100 percent, sir."))
-        self.assertEqual(self.say(b, "brightness 0")[0], "Brightness at 5%, sir.")
-        self.assertEqual(b.v, 0)
+        for q, shown, volume in (("lower your volume", "My volume at 40%, sir.", 40), ("mute yourself", "I am now muted, sir.", 0),
+                                 ("unmute yourself", "My volume at 40%, sir.", 40), ("nói to lên", "My volume at 60%, sir.", 60)):
+            self.assertEqual((self.say(b, q)[1], b.v), (shown, volume), q)
+        self.assertEqual(self.say(b, "set your brightness to 0")[1], "My screen at 5%, sir.")
 
 
 if __name__ == "__main__":

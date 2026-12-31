@@ -18,6 +18,7 @@ import knobs
 import mavis
 import memory
 import nexus
+import pc
 import speech
 import wake
 from mic import Link
@@ -291,19 +292,49 @@ class Voice:
             self.memory.add(plain, result[1])
         return result
 
-    def adjust(self, what, op, n):
-        """Chỉnh âm lượng hoặc độ sáng trên board. Gửi mức cuối cùng chứ không gửi "thêm 20", nên gửi lặp cũng không sao."""
-        def board(volume=-1, bright=-1):
-            got = self.link.request(b"SET\t%d\t%d\n" % (volume, bright), b"SET ").split()
-            return {knobs.VOLUME: int(got[1]), knobs.SCREEN: int(got[2])}, int(got[3])
-        levels, loud = board()
-        now = levels[what]
+    def adjust(self, mine, what, op, n):
+        """Chỉnh âm lượng hoặc độ sáng, của board (mine) hoặc của máy tính. Trả lời theo mức thật sau khi chỉnh."""
+        def new(now, loud=0):
+            return 0 if op == "mute" else (now or loud) if op == "unmute" else now if op == "ask" else knobs.target(what, op, n, now)
+        try:
+            before, after = (self.board_level if mine else self.pc_level)(what, new)
+        except (OSError, subprocess.SubprocessError) as e:
+            if mine:
+                raise
+            print("[máy tính]", e, flush=True)
+            before = after = []
+        if not after:
+            return False, *butler.same(f"I cannot change your computer's {what}, sir.")
+        shown, spoken = knobs.said(mine, what, before, after)
         if op == "ask":
-            return True, *butler.same(f"The {what} is at {now} percent, sir." if now else "I am muted, sir.")
-        new = 0 if op == "mute" else (now or loud) if op == "unmute" else knobs.target(what, op, n, now)
-        if new != now:
-            levels = board(**{"volume" if what == knobs.VOLUME else "bright": new})[0]
-        return True, *knobs.said(what, now, levels[what])
+            shown, spoken = shown.replace(" already", ""), spoken.replace(" already", "")
+        return True, shown, spoken
+
+    def board_level(self, what, new):
+        """Gửi mức cuối cùng chứ không gửi "thêm 20", nên gửi lặp cũng không sao."""
+        def ask(volume=-1, bright=-1):
+            got = self.link.request(b"SET\t%d\t%d\n" % (volume, bright), b"SET ").split()
+            return int(got[1 if what == knobs.VOLUME else 2]), int(got[3])
+        now, loud = ask()
+        want = new(now, loud)
+        return [now], [now if want == now else ask(**{"volume" if what == knobs.VOLUME else "bright": want})[0]]
+
+    @staticmethod
+    def pc_level(what, new):
+        if what == knobs.SCREEN:
+            before = []
+            after = pc.screens(lambda now: before.append(now) or new(now))
+            return before, after
+        with pc.Speaker() as s:
+            level, muted = s.get()
+            now = 0 if muted else level
+            want = new(now, level or knobs.STEP)
+            if want != now:
+                if want:
+                    s.set(want)
+                s.mute(not want)  # giữ nguyên mức cũ để bật tiếng lại
+            level, muted = s.get()
+            return [now], [0 if muted else level]
 
     def schedule(self, tick, question):
         """Câu hỏi lịch đơn giản thì tự trả lời theo Nexus, không thì None."""
