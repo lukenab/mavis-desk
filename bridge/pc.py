@@ -2,6 +2,7 @@
 Loa: Core Audio, thiết bị đang phát mặc định. Màn hình liền máy: WMI. Màn hình rời: DDC/CI qua dây cáp hình."""
 import ctypes
 import subprocess
+import time
 import uuid
 from ctypes import POINTER, byref, c_float, c_int, c_void_p, c_wchar, wintypes
 
@@ -61,6 +62,37 @@ class Speaker:
 
     def mute(self, on):
         call(self.end, 14, (wintypes.BOOL, on), (c_void_p, None))
+
+
+    def show(self, percent):
+        """Đổi mức (0 là tắt tiếng, giữ mức cũ) và làm hiện thanh âm lượng: Windows chỉ hiện nó khi có phím âm lượng,
+        nên đặt lệch một nấc phím rồi bấm phím cho về đúng mức. Phím không ăn thì vẫn đặt thẳng."""
+        if not percent:
+            if not self.get()[1]:
+                press(KEY_MUTE)
+        else:
+            up = percent > KEY_STEP
+            self.set(percent - KEY_STEP if up else percent + KEY_STEP)
+            press(KEY_UP if up else KEY_DOWN)
+        end = time.time() + 0.4
+        while time.time() < end and not self.at(percent):
+            time.sleep(0.02)
+        if not self.at(percent):
+            if percent:
+                self.set(percent)
+            self.mute(not percent)
+
+    def at(self, percent):
+        level, muted = self.get()
+        return muted if not percent else level == percent and not muted
+
+
+KEY_MUTE, KEY_DOWN, KEY_UP, KEY_STEP = 0xAD, 0xAE, 0xAF, 2  # mỗi lần bấm phím Windows đổi 2%
+
+
+def press(key):
+    ctypes.windll.user32.keybd_event(key, 0, 1, 0)
+    ctypes.windll.user32.keybd_event(key, 0, 3, 0)
 
 
 guid_volume = guid("5CDF2C82-841E-4546-9722-0CF74078229A")

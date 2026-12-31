@@ -82,8 +82,10 @@ class Loudspeaker:
     def __enter__(self): return self
     def __exit__(self, *_): pass
     def get(self): return self.level, self.muted
-    def set(self, n): type(self).level = n
-    def mute(self, on): type(self).muted = on
+
+    def show(self, n):
+        type(self).muted = not n
+        type(self).level = n or self.level
 
 
 class Adjust(unittest.TestCase):

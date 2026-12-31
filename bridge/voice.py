@@ -348,9 +348,7 @@ class Voice:
             now = 0 if muted else level
             want = new(now, level or knobs.STEP)
             if want != now:
-                if want:
-                    s.set(want)
-                s.mute(not want)  # giữ nguyên mức cũ để bật tiếng lại
+                s.show(want)
             level, muted = s.get()
             return [now], [0 if muted else level]
 
