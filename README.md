@@ -18,6 +18,7 @@
 - **Sounds**: a different chime for "Claude needs you", "job done", and "limit running low", with volume control and quiet hours from 22:00 to 07:00
 - **Mascot**: its face follows the current state
 - **Voice questions (optional)**: say "Mavis" followed by your question, or tap the mascot, and ask in English or Vietnamese about your limits, running sessions, one session by name, or the date and time. These are answered on your PC and use no Claude tokens. Any other question goes to Claude Haiku through your signed-in Claude plan: it uses a little of your limit, and stops when less than 10% of the 5-hour or 5% of the weekly window is left. Haiku can only talk; it cannot open files or run commands. Speech is recognized on your PC, so only the text of such a question is sent. Answers appear in English, in the manner of a butler.
+- **Schedule and reminders (optional)**: with a [Nexus](https://www.nexusworkspace.id.vn) key, the home page lists the next three tasks while Claude is idle. When a task is due it chimes, shows the task, and says so, with a button to be reminded again in 10 minutes (three times at most). Ask "What do I have today?", "What's due tomorrow?" or "What's next?". Reminder times and quiet hours follow your Nexus settings. Mavis can read the schedule but not change it.
 - **Spoken answers (optional)**: a synthetic butler voice reads each answer through the speaker. Tap to stop it. It stays silent during quiet hours.
 - **Touch settings**: brightness, volume, LED, spoken answers, calling by name, quiet hours, screen flip, language (Vietnamese or English), and usage refresh
 
@@ -44,6 +45,7 @@ Claude Code ──► bridge/mavis.py (Python on your PC) ──USB serial──
 | Data | Source |
 | --- | --- |
 | Usage limits | `claude -p "/usage"`, every 2 minutes, without calling a model. If a call ever does reach a model, the bridge stops polling. |
+| Schedule | `GET /api/device/tasks` on Nexus, every 15 minutes while you use the PC, before each reminder, and when you ask. The last copy is kept, so reminders work offline. |
 | Sessions | Read-only access to `~/.claude/sessions` and the session transcripts |
 
 ## Quick start
@@ -89,6 +91,15 @@ Needs an [ElevenLabs](https://elevenlabs.io) account; the free plan works with a
 
 An answer costs about half a credit per character, and repeated sentences are reused from `.voice/said`. Speech starts 1.5 to 3 seconds after the text. Without a key, a network connection, or credits, you still get the text.
 
+### Schedule from Nexus (optional)
+
+Only the owner account of a Nexus deployment can create a key.
+
+1. In Nexus, open **Cài đặt → Tài khoản → Mavis**, choose **Kết nối**, and copy the key.
+2. Run `python tools/nexus_key.py` and paste it when asked. It is stored encrypted for your Windows account.
+
+To disconnect, choose **Ngắt kết nối** in Nexus. For another Nexus address, set `MAVIS_NEXUS_URL`. Reminders need the PC on and the board plugged in.
+
 ## Controls
 
 | Action | Result |
@@ -101,6 +112,7 @@ An answer costs about half a credit per character, and repeated sentences are re
 | Say "Mavis, forget everything" twice | Erases all notes and past questions |
 | Ask again within 5 seconds of an answer | No name needed, up to six times in a row |
 | Tap the mascot | Ask a question; tap again to cancel, or to stop a spoken answer |
+| Tap "Nhắc lại sau 10 phút" on a reminder | It comes back in 10 minutes |
 | Tap a session | Open its details |
 
 ## Troubleshooting
@@ -112,10 +124,11 @@ An answer costs about half a credit per character, and repeated sentences are re
 
 ## Privacy and limitations
 
-- Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Apart from this and the questions below, the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
+- Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Apart from this, the questions below, and reading your schedule from Nexus, the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
 - A question Mavis cannot answer from its own data is sent as text to Claude Haiku, with the date, time, and up to eight recent questions. That includes any session name you say in it. Audio is never sent.
 - Questions, answers, and notes are kept as plain text in `.voice/memory.json` on your PC: questions and answers for 7 days, notes until you have them forgotten. Your notes are sent to Haiku when a question mentions you ("my", "I"), and matching past questions when you ask about earlier conversations. Do not have it remember passwords.
 - With calling by name on (the default once voice is set up), the microphone is always open and all speech near the board is transcribed on your PC to look for the name. The microphone icon next to the clock is teal while it is open. Sentences without the name are discarded and never logged. The exception is the 5 seconds after an answer: a sentence started then is treated as a possible follow-up question, and its text goes to Claude Haiku if Mavis cannot answer it itself. Haiku ignores it if it does not seem meant for Mavis. Saying "thank you" or tapping the answer ends this early. Turn it off with "Gọi tên" in settings; the microphone then opens only when you tap the mascot (icon and LED turn red).
+- Task titles from Nexus are kept as plain text in `.voice/nexus.json`. They are sent to Claude Haiku only when a question mentions your schedule and Mavis cannot answer it itself. ElevenLabs gets the spoken sentence: a title without Vietnamese letters is in it, others are called "a task".
 - Audio stays in memory on your PC and is not saved, except by `tools/voice_test.py`, which keeps its clips in `.voice/test`.
 - Session files are an internal Claude Code format and may change in any update.
 - Only Claude Code sessions on this PC appear, not claude.ai chats or cloud sessions.

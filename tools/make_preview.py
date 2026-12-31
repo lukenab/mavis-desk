@@ -90,8 +90,14 @@ def voice(st,q='',t=''):
     else:
         s.rr(100,32,218,90,8,CARD); s.d.polygon([(100,68),(100,82),(93,75)],fill=CARD); s.put(f12,108,37,DIM,f'“{q}”',200); s.d.line((108,54,308,54),fill=LINE); s.wrap(f12,108,58,200,4,15,TEXT,t)
     s.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); s.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); s.nav(0); return s
-L=[a,multi(),b,e,d,c,voice(0),voice(1,'Còn bao nhiêu hạn mức','38 percent left, sir, and 65 for the week.'),voice(1,'what is Nexus doing','Nexus is running its tests, sir. Step 4 of 6.')]
-for i,s in enumerate(L): s.mic(RED if i==6 else DIM if i>6 else TEAL)
-o=Image.new('RGB',(2*3*328+8,2*3*248+8),'#6b7280')
+p=S(); p.head('Trợ lý Claude'); p.mas(54,67,0); p.C(f12,54,107,TEAL,'Gọi “Mavis”'); p.put(f15,106,33,TEAL,'Sắp tới',120); p.R(f12,312,36,DIM,'hôm nay 2')
+for i,(t,n) in enumerate([('14:00','Họp nhóm đồ án'),('16:30','Nộp báo cáo'),('Mai','Ôn từ vựng')]):
+    y=55+i*20; p.put(f12,106,y,DIM if i else TEAL,t); p.put(f12,150,y,TEXT,n,162)
+p.card(8,'5 giờ',62,'2g50',.433,'hết 14:17',AMBER,100); p.card(164,'Tuần',35,'4n0g',.429,'đủ dùng',GREEN,81); p.nav(0)
+r=home(1); r.rr(12,40,296,138,10,BG); r.rr(13,41,294,136,10,CARD,TEAL); r.put(f15,26,51,TEAL,'Còn 15 phút'); r.R(f12,296,53,DIM,'14:00'); r.wrap(f15,26,76,268,2,19,TEXT,'Họp nhóm đồ án')
+for x,w,t in ((26,164,'Nhắc lại sau 10 phút'),(198,98,'Đóng')): r.rr(x,132,w,34,7,LINE); r.C(f12,x+w//2,142,TEXT,t)
+L=[a,multi(),b,e,d,c,voice(0),voice(1,'Còn bao nhiêu hạn mức','38 percent left, sir, and 65 for the week.'),voice(1,'what is Nexus doing','Nexus is running its tests, sir. Step 4 of 6.'),p,r,voice(1,'what do I have today','Two today, sir. First, Họp nhóm đồ án at 14:00.')]
+for i,s in enumerate(L): s.mic(RED if i==6 else DIM if i in (7,8,11) else TEAL)
+o=Image.new('RGB',(2*3*328+8,2*4*248+8),'#6b7280')
 for i,s in enumerate(L): o.paste(s.i.resize((640,480),0),(8+(i%3)*656,8+(i//3)*496))
 o.save(sys.argv[1])
