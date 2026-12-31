@@ -316,9 +316,9 @@ class Voice:
             try:
                 done.put((True, climate.obey(*command)))
             except Exception as e:
-                print("[máy lạnh]", climate.explain(e), flush=True)
                 done.put((False, "Panasonic wants you to sign in again, sir." if isinstance(e, climate.NeedLogin)
                           else "Panasonic did not accept that, sir."))
+                print("[máy lạnh]", climate.explain(e), flush=True)  # in sau, để lỗi in không làm mất câu trả lời
         threading.Thread(target=work, daemon=True).start()
         end = time.time() + AC_WAIT
         while done.empty():
