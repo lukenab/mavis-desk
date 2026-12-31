@@ -287,6 +287,26 @@ class Loop(unittest.TestCase):
         self.assertRegex(board.sent[0], r"\nU\t85\t1\t10\t1\t\d+\t-1\t0\t-1\t0\n")
         self.assertIn("N\tL\tHạn mức 5 giờ: 85%", "".join(board.sent))
 
+    def test_reopens_a_port_that_went_silent(self):
+        class Silent(FakeBoard):
+            in_waiting, closed = 0, False
+
+            def read(self, n):
+                return b""
+
+            def close(self):
+                self.closed = True
+        board = Silent()
+        with mock.patch.object(cd, "find_board", side_effect=[board, Stop]), \
+                mock.patch.object(cd, "BOARD_SILENT", 0.5), \
+                mock.patch.object(cd.Sessions, "read", return_value=[]), \
+                mock.patch.object(cd.UsagePoller, "start"), \
+                mock.patch.object(cd, "single_instance", return_value=True), \
+                mock.patch("voice.MODEL", mock.Mock(exists=lambda: False)), \
+                mock.patch("sys.argv", ["x"]):
+            self.assertRaises(Stop, cd.main)
+        self.assertTrue(board.closed)
+
 
 if __name__ == "__main__":
     unittest.main()

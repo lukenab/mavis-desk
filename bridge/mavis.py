@@ -33,6 +33,7 @@ MAX_SESSIONS = 4
 MAX_AGENTS = 3      # số trợ lý phụ hiện chi tiết cho mỗi phiên
 AGENT_SILENT = 600  # giây; trợ lý phụ im lâu hơn thế coi như đã dừng (bị tắt ngang)
 TAIL_BYTES = 8 * 1024 * 1024  # đủ dài để còn thấy danh sách bước của việc đang làm
+BOARD_SILENT = 6    # giây; board trả lời LANG mỗi giây, im lâu hơn thế là cổng USB bị kẹt một chiều, phải mở lại
 MIN_BUSY_FOR_DONE = 10  # giây; việc ngắn hơn thì không cần báo xong
 WINDOWS = {"five": 5 * 3600, "week": 7 * 86400}  # độ dài mỗi chu kỳ hạn mức, giây
 COMMAND_LIMIT = 600   # giây; lệnh nền chạy lâu hơn thế mà không in gì mới thì coi như dịch vụ, không phải việc đang dở
@@ -671,6 +672,8 @@ def main():
                 time.sleep(0.03)
             while voice.again:
                 voice.converse(board, tick, lambda: (items, usage))
+            if time.time() - voice.link.at > BOARD_SILENT:  # màn hình vẫn chạy nhưng gọi tên và chạm đều không tới
+                raise OSError(f"board im lặng từ {time.strftime('%H:%M:%S', time.localtime(voice.link.at))}, tui mở lại cổng")
         except OSError as e:  # SerialException là OSError: rút cáp, board khởi động lại
             print("[usb] mất kết nối:", e, flush=True)
             board.close()

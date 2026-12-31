@@ -8,11 +8,14 @@ class Link:
 
     def __init__(self, board, seen=lambda line: None):
         self.board, self.seen, self.buf = board, seen, b""
+        self.at = time.time()  # lần cuối nhận được gì đó từ board
 
     def fill(self):
         part = self.board.read(max(1, self.board.in_waiting))
         self.buf += part
-        if not part:
+        if part:
+            self.at = time.time()
+        else:
             time.sleep(0.005)
 
     def lines(self):
