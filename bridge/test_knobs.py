@@ -93,6 +93,7 @@ class Adjust(unittest.TestCase):
         return v.consider(lambda: None, q, lambda: ([], None))
 
     def test_computer_volume(self):
+        Loudspeaker.level, Loudspeaker.muted = 60, False
         with mock.patch.object(voice.pc, "Speaker", Loudspeaker):
             for q, shown, volume, muted in (
                     ("volume up", "Computer volume at 80%, sir.", 80, False), ("tăng âm lượng", "Computer volume at 100%, sir.", 100, False),
@@ -117,6 +118,23 @@ class Adjust(unittest.TestCase):
             self.assertEqual(self.say(None, "độ sáng 30")[1], "Screen brightness at 30%, sir.")
             self.assertEqual(self.say(None, "brightness 30")[1], "Screen brightness already at 30%, sir.")
             self.assertEqual((self.say(None, "what's the brightness")[1], levels), ("Screen brightness at 30%, sir.", [30, 30]))
+
+    def test_misheard_words(self):
+        for q, want in (("Volum up", "up"), ("Volume app", "up"), ("Volumn down", "down"), ("Volume dao", "down"), ("Vô lùng đao", "down"), ("giảm ấp lượng.", "down"), ("Vol. up", "up"), ("Lauder", "up")):
+            self.assertEqual(knobs.understand(q, voice.fold), (False, V, want, 20), q)
+        self.assertIsNone(knobs.understand("This column is done", voice.fold))
+
+    def test_asks_back_when_unclear(self):
+        with mock.patch.object(voice.pc, "Speaker", Loudspeaker):
+            for first, second, level in (("Volum, oh", "Up.", 80), ("Volume", "30", 30), ("Âm lượng", "giảm", 40), ("Volume", "volume 70", 70)):
+                Loudspeaker.level, Loudspeaker.muted = 60, False
+                v = voice.Voice()
+                say = lambda q: v.consider(lambda: None, q, lambda: ([], None))
+                self.assertEqual(say(first)[:2], (True, "Volume up, down, or a number, sir?"), first)
+                self.assertEqual((say(second)[0], Loudspeaker.level), (True, level), second)
+                self.assertIsNone(v.asking)
+        self.assertIsNone(knobs.unclear("What is the volume of a cube", voice.fold))
+        self.assertIsNone(knobs.unclear("Up", voice.fold))
 
     def test_trouble_with_the_computer_is_said(self):
         with mock.patch.object(voice.pc, "Speaker", side_effect=OSError("x")), mock.patch.object(voice.pc, "screens", return_value=[]):

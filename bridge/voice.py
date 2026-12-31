@@ -35,6 +35,7 @@ FOLLOW_MAX = 6     # số câu hỏi tiếp liền nhau, để tiếng TV không
 KEEP = {b"REFRESH", b"SNOOZE"}  # nút trên màn hình, vòng lặp chính xử lý sau câu nói
 POLITE = 2         # giây chờ người đang nói dứt câu rồi mới báo xong việc; board tự "ting" sau 4 giây
 TOGETHER = 120     # giây; các việc xong trong khoảng này mà chưa báo thì báo chung một câu
+ANSWER_WAIT = 20   # giây chờ cậu trả lời câu hỏi lại
 PART = 8000        # số mẫu mỗi đoạn tiếng gửi sang board, nửa giây
 
 
@@ -167,6 +168,7 @@ class Voice:
         self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
         self.memory = memory.Memory(fold)
         self.nexus = nexus.Nexus()
+        self.asking = None  # đang hỏi lại "tăng hay giảm": (của Mavis hay không, cái cần chỉnh, chờ tới lúc nào)
         self.done, self.asked, self.said = [], 0, ""  # việc xong chưa báo (lúc xong, số giây đã chạy), board xin báo lúc nào, câu báo gần nhất
         self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
@@ -231,7 +233,7 @@ class Voice:
 
     def follow_up(self, board, tick, heard, current):
         """Câu nói ngay sau câu trả lời, không gọi tên. Không chắc là nói với Mavis thì im lặng bỏ qua, màn hình giữ nguyên."""
-        if len(heard.split()) < 2 and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
+        if len(heard.split()) < 2 and not self.asking and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
             return
         self.follow = 0
         if ends_talk(heard):
@@ -280,8 +282,8 @@ class Voice:
             if "orgotten" in said:
                 self.brain.stop()  # Haiku đang mở cũng phải quên
             return True, said, said
-        if knob := next(filter(None, (knobs.understand(h, fold) for h in (heard, *also))), None):
-            return self.adjust(*knob)
+        if done := self.turn_knob((heard, *also)):
+            return done
         if done := self.schedule(tick, plain):
             self.memory.add(plain, done[1])
             return done
@@ -291,6 +293,22 @@ class Voice:
         if result and result[0]:
             self.memory.add(plain, result[1])
         return result
+
+    def turn_knob(self, ways):
+        """Lệnh âm lượng, độ sáng. ways: các cách hiểu cùng một câu. Nghe chưa rõ thì hỏi lại. None nếu là chuyện khác."""
+        asking, self.asking = self.asking, None
+        for h in ways:
+            if knob := knobs.understand(h, fold):
+                return self.adjust(*knob)
+        if asking and time.time() < asking[2]:  # "up", "50", "tăng" sau câu hỏi lại
+            for h in ways:
+                if knob := knobs.understand(f"{asking[1]} {h}", fold):
+                    return self.adjust(asking[0], *knob[1:])
+        for h in ways:
+            if found := knobs.unclear(h, fold):
+                self.asking = *found, time.time() + ANSWER_WAIT
+                return True, *butler.same(f"{found[1].capitalize()} up, down, or a number, sir?")
+        return None
 
     def adjust(self, mine, what, op, n):
         """Chỉnh âm lượng hoặc độ sáng, của board (mine) hoặc của máy tính. Trả lời theo mức thật sau khi chỉnh."""

@@ -2,6 +2,7 @@
 Mặc định là của máy tính; nói "your volume", "nói nhỏ lại" thì chỉnh loa và màn hình của chính Mavis."""
 import re
 import unicodedata
+from difflib import get_close_matches
 
 VOLUME, SCREEN = "volume", "brightness"
 FLOOR = {VOLUME: 10, SCREEN: 5}  # nói "nhỏ lại" thì không xuống dưới mức này; muốn im hẳn thì nói "tắt tiếng"
@@ -17,6 +18,8 @@ tang giam bot them am luong thanh do sang toi man hinh to lon nho be cao thap ti
 di nhe nha a oi nao da thieu nhat muc phan tram tat bat mo cho dat chinh de o con la bao nhieu may hien dang giup tui minh voi qua
 cau hay nua gium vay cua computer pc laptop windows system monitor monitors screens both yours yourself board are tinh ban""".split())
 TENS = {w: str(n * 10) for n, w in enumerate("zero ten twenty thirty forty fifty sixty seventy eighty ninety hundred".split())}
+KEYS = "volume brightness brighter louder quieter unmute".split()  # nghe lệch vài chữ cái thì vẫn nhận ra
+SLIPS = dict.fromkeys(("ap", "app", "op", "ups"), "up") | dict.fromkeys(("dao", "dow", "dawn", "done", "town"), "down")
 LIKE_VOLUME = (r"\b(volume|sound|voice|speaker|loud\w*|quiet\w*|soft\w*|speak (up|louder)|un ?mute|muted?|am luong|am thanh|tieng|loa"
                r"|noi (to|nho|lon|be)|(to|nho|lon) (hon|len|lai|xuong|qua|nhat))\b|\bturn (it )?(up|down|back up|back down)\b")
 LIKE_SCREEN = (r"\b(bright\w*|dim\w*|dark\w*|lighter|screens?|display|monitors?|do sang|man hinh|sang (hon|len|qua|nhat|lai)"
@@ -34,8 +37,25 @@ def understand(heard, fold):
     if "nhớ" in unicodedata.normalize("NFC", heard.lower()):  # bỏ dấu thì "nhớ" thành "nhỏ"
         return None
     q = re.sub(r"^((hey|hi|ok|okay) )?(mavis|marvis) ", "", fold(heard))
-    found = parse(q)
+    found = parse(tidy(q))
     return found and (bool(re.search(MINE, q)), *found)
+
+
+def tidy(q):
+    """Sửa chữ Whisper nghe lệch: "volum" -> volume, "volume ap" -> volume up."""
+    q = re.sub(r"\b(vol|vo (lum|lung|lom|lun))\b", "volume", re.sub(r"\b(ap|an|ang|anh) luong\b", "am luong", q))
+    words = [w if w in WORDS or len(w) < 5 else (get_close_matches(w, KEYS, 1, 0.8) or [w])[0] for w in q.split()]
+    if {"volume", "brightness"} & set(words):
+        words = [SLIPS.get(w, w) for w in words]
+    return " ".join(words)
+
+
+def unclear(heard, fold):
+    """Câu rất ngắn có nhắc âm lượng hay độ sáng mà không rõ muốn gì: (của Mavis hay không, cái cần chỉnh) để hỏi lại."""
+    q = re.sub(r"^((hey|hi|ok|okay) )?(mavis|marvis) ", "", tidy(fold(heard)))
+    if len(q.split()) > 3 or not (m := re.search(r"\b(volume|am luong)\b|\b(brightness|do sang)\b", q)):
+        return None
+    return bool(re.search(MINE, q)), VOLUME if m[1] else SCREEN
 
 
 def parse(q):
