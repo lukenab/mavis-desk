@@ -8,6 +8,7 @@ import threading
 import time
 import unicodedata
 import zlib
+from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import brain
 import butler
 import mavis
 import memory
+import nexus
 import speech
 import wake
 from mic import Link
@@ -28,6 +30,7 @@ NO_SPEECH = 5      # giây không nghe thấy tiếng người thì thôi
 HINTS = {"vi": ["hạn mức", "phiên", "Mavis", "Claude"], "en": ["usage limit", "session", "Mavis", "Claude"]}
 FOLLOW = 5         # giây sau câu trả lời mà cậu hỏi tiếp không cần gọi tên
 FOLLOW_MAX = 6     # số câu hỏi tiếp liền nhau, để tiếng TV không kéo Mavis nói mãi
+KEEP = {b"REFRESH", b"SNOOZE"}  # nút trên màn hình, vòng lặp chính xử lý sau câu nói
 PART = 8000        # số mẫu mỗi đoạn tiếng gửi sang board, nửa giây
 
 
@@ -159,6 +162,7 @@ class Voice:
         self.ear, self.quiet_at, self.brain = wake.Ear(self.worker), 0, brain.Brain()
         self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
         self.memory = memory.Memory(fold)
+        self.nexus = nexus.Nexus()
         self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
     def attach(self, board):
@@ -186,7 +190,7 @@ class Voice:
         try:
             if not self.call(board, 1):
                 return
-            self.events &= {b"REFRESH"}
+            self.events &= KEEP
             self.warm()
             if not rest:
                 return self.greet(board, tick)
@@ -227,7 +231,7 @@ class Voice:
         self.follow = 0
         if ends_talk(heard):
             return
-        self.events &= {b"REFRESH"}
+        self.events &= KEEP
         try:
             heard = self.hear_again(tick, current) or heard
             result = self.consider(tick, heard, current, named=False)
@@ -271,12 +275,48 @@ class Voice:
             if "orgotten" in said:
                 self.brain.stop()  # Haiku đang mở cũng phải quên
             return True, said, said
+        if done := self.schedule(tick, plain):
+            self.memory.add(plain, done[1])
+            return done
         answers = [answer(h, *current()) for h in (heard, *also)]
         result = None if self.memory.recalls(plain) else next((a for a in answers if a[0]), None)
         result = result or self.think(tick, heard, current()[1], answers[0], named)
         if result and result[0]:
             self.memory.add(plain, result[1])
         return result
+
+    def schedule(self, tick, question):
+        """Câu hỏi lịch đơn giản thì tự trả lời theo Nexus, không thì None."""
+        q = fold(question)
+        if self.memory.recalls(question) or not nexus.ask(q, [], datetime.now()):
+            return None
+        if not self.nexus.connected:
+            return False, *butler.NO_NEXUS
+        self.nexus.fresh(lambda: (tick(), self.link.lines()))
+        return True, *nexus.ask(q, self.nexus.tasks, datetime.now())
+
+    def remind(self, board, tick, tasks):
+        """Tới giờ một việc: board kêu, hiện tên việc, rồi đọc."""
+        now, one = datetime.now(), tasks[0]
+        silent = nexus.quiet(now, self.nexus.settings)
+        at = int(nexus.when(one).timestamp()) if len(tasks) == 1 and one["time"] else 0
+        title = "" if at else nexus.heading(tasks, now, mavis.english.on)
+        self.events -= {b"HUSH", b"SOUND", b"MUTED"}
+        board.write(mavis.encode("R", at, int(silent), title, mavis.clean("; ".join(map(nexus.title_of, tasks)), 110),
+                                 int(self.nexus.can_snooze)).encode("utf-8"))
+        if silent:
+            return
+        try:
+            end = time.time() + 1.2  # chuông kêu xong mới đọc
+            while time.time() < end:
+                tick()
+                self.link.lines()
+                time.sleep(0.02)
+            if not self.events & {b"HUSH", b"SNOOZE", b"VOICE START"}:
+                self.speak(board, tick, nexus.spoken_reminder(tasks, now))
+        except (RuntimeError, TimeoutError) as e:
+            print("[nhắc lịch]", e, flush=True)
+        self.ear.rest()
 
     def think(self, tick, question, usage, refusal, named=True):
         """Câu Mavis không tự trả lời được thì hỏi Haiku. None nếu cậu hủy."""
@@ -290,7 +330,11 @@ class Voice:
             self.link.lines()
             return bool(self.events & {b"VOICE CANCEL", b"VOICE START"})
         try:
-            text = self.brain.ask(question, cancelled, named, self.memory.context(question))
+            records = self.memory.context(question)
+            if self.nexus.connected and nexus.about(fold(question)):
+                self.nexus.fresh(cancelled)
+                records += "\nSCHEDULE\n" + nexus.records(self.nexus.tasks, datetime.now())
+            text = self.brain.ask(question, cancelled, named, records)
         except (RuntimeError, TimeoutError, OSError) as e:
             print("[haiku]", e, flush=True)
             return False, *butler.UNREACHABLE
@@ -316,7 +360,7 @@ class Voice:
     def converse(self, board, tick, current, timeout=40):
         """Từ lúc board báo VOICE START tới lúc gửi câu trả lời. tick() giữ màn hình cập nhật; current() -> (items, usage)."""
         self.attach(board)
-        self.events &= {b"REFRESH"}
+        self.events &= KEEP
         self.extra = 0
         self.warm()
         try:

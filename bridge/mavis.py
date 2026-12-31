@@ -1,7 +1,7 @@
 """Cầu nối Claude Code -> màn hình ESP32 (ES3C28P) qua cáp USB.
 
-Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude. Chỉ hai thứ được gửi ra mạng:
-câu trả lời đem đọc thành tiếng (speech.py) và câu hỏi ngoài danh sách (brain.py, kèm phần trí nhớ liên quan). Dữ liệu trên màn hình:
+Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude. Lịch thì đọc từ Nexus (nexus.py). Chỉ hai thứ được gửi ra mạng:
+câu trả lời đem đọc thành tiếng (speech.py) và câu hỏi ngoài danh sách (brain.py, kèm phần trí nhớ hoặc lịch liên quan). Dữ liệu trên màn hình:
   - Hạn mức:   claude -p "/usage"  (lệnh nội bộ, không gọi model, 0 token)
   - Công việc: ~/.claude/sessions/*.json và phần cuối nhật ký phiên trong ~/.claude/projects
 
@@ -504,6 +504,15 @@ def encode(kind, *fields):
     return "\t".join([kind, *map(str, fields)]) + "\n"
 
 
+def plan(nexus):
+    """Việc sắp tới trên Nexus: P <còn mấy việc hôm nay, -1 = chưa kết nối> rồi từng cặp <lúc> <tên>."""
+    if not nexus.connected:
+        return encode("P", -1)
+    from nexus import lines
+    today, rows = lines(nexus.tasks, datetime.now(), english.on)
+    return encode("P", today, *(x for at, name in rows for x in (at, clean(name, 40))))
+
+
 def frame(items, usage):
     now = time.time()
     tz = int(datetime.now().astimezone().utcoffset().total_seconds())
@@ -603,7 +612,7 @@ def main():
         nonlocal items
         if time.time() - state["at"] >= 1:
             state["at"], items = time.time(), sessions.read()
-            board.write(frame(items, usage).encode("utf-8"))
+            board.write((frame(items, usage) + plan(voice.nexus)).encode("utf-8"))
 
     items = []
     while True:
@@ -625,11 +634,16 @@ def main():
             waiting_printed = False
             voice.attach(board)
         try:
-            board.write((frame(items, usage) + "".join(map(notice, notes)) + "LANG\n").encode("utf-8"))
+            voice.nexus.poll()
+            board.write((frame(items, usage) + plan(voice.nexus) + "".join(map(notice, notes)) + "LANG\n").encode("utf-8"))
             notes = []
             voice.worker.reap()
             voice.brain.reap()
             voice.memory.tidy()
+            if voice.nexus.due(mark=False):
+                voice.nexus.fresh(lambda: (tick(), voice.link.lines()))  # việc vừa xong hoặc đổi giờ thì khỏi nhắc
+                if tasks := voice.nexus.due():
+                    voice.remind(board, tick, tasks)
             until = time.time() + 1
             while time.time() < until and not voice.again:
                 voice.link.lines()
@@ -640,6 +654,10 @@ def main():
                 if b"REFRESH" in voice.events:
                     voice.events.discard(b"REFRESH")
                     usage.refresh()
+                    voice.nexus.refresh()
+                if b"SNOOZE" in voice.events:
+                    voice.events.discard(b"SNOOZE")
+                    voice.nexus.snooze()
                 voice.overhear(board, tick, lambda: (items, usage))
                 time.sleep(0.03)
             while voice.again:

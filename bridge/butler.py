@@ -167,6 +167,7 @@ BROKEN = same("My hearing failed, sir. Do try again.")
 
 
 UNREACHABLE = same("I cannot reach Claude, sir.")
+NO_NEXUS = same("Nexus is not connected, sir.")
 SAVING = same("I am saving your limit, sir.")
 
 
