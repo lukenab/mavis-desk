@@ -41,6 +41,11 @@ ANSWER_WAIT = 20   # giây chờ cậu trả lời câu hỏi lại
 PART = 8000        # số mẫu mỗi đoạn tiếng gửi sang board, nửa giây
 
 
+def note(*what):
+    """Ghi từng bước vào mavis.log để biết vì sao Mavis im. Câu không gọi tên thì không ghi chữ nào của nó."""
+    print(f"{time.strftime('%H:%M:%S')} [nghe]", *what, flush=True)
+
+
 def fold(text):
     """Bỏ dấu, chữ thường, chỉ còn chữ và số."""
     text = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
@@ -194,11 +199,16 @@ class Voice:
             return self.show_next(board)
         if rest is None:
             if (self.ear.heard_at or time.time()) < self.follow:
+                note("câu nói tiếp, không gọi tên")
                 self.follow_up(board, tick, heard, current)
+            else:
+                note("có người nói, không nghe ra tên")
             return
+        note("được gọi tên", "kèm câu hỏi" if rest else "")
         self.extra = 0
         try:
             if not self.call(board, 1):
+                note("board đang bận, bỏ câu này")
                 return
             self.events &= KEEP
             self.warm()
@@ -268,8 +278,13 @@ class Voice:
             tick()
             self.link.lines()
             time.sleep(0.02)
-        if not self.events & {b"HUSH", b"VOICE START"}:  # cậu chạm để đóng thì thôi
-            self.call(board, 0)
+        if self.events & {b"HUSH", b"VOICE START"}:  # cậu chạm để đóng thì thôi
+            return note("cậu đã chạm màn hình, không mở mic nữa")
+        for _ in range(3):
+            if self.call(board, 0):
+                return note("mở mic nghe lệnh")
+            time.sleep(0.2)
+        note("board không mở được mic")
 
     def warm(self):
         """Mở sẵn Haiku trong lúc cậu còn đang nói."""
@@ -316,6 +331,7 @@ class Voice:
         try:
             self.worker.send(op="command", named=named)
             r = self.wait_reply(tick, time.time() + 5)
+            note("chữ không ra lệnh nào, so tiếng thì ra:", (r and r["text"]) or "không khớp")
             return r["text"] if r else ""
         except (RuntimeError, TimeoutError) as e:
             print("[so lệnh]", e, flush=True)
@@ -350,6 +366,7 @@ class Voice:
             self.link.lines()
             time.sleep(0.02)
         ok, text = done.get()
+        note("máy lạnh:", text)
         return ok, *butler.same(text)
 
     def turn_knob(self, ways):
@@ -495,7 +512,8 @@ class Voice:
         try:
             heard = self.listen(board, tick, self.hints(current), time.time() + timeout)
             if heard is None:
-                return None  # cậu đã hủy
+                return note("cậu đã đóng trước khi nói xong")
+            note(f"nghe được {len(heard.split())} chữ")
             result = self.consider(tick, heard, current) if heard else (False, *butler.SILENCE)
         except (RuntimeError, TimeoutError) as e:
             print("[giọng nói]", e, flush=True)
@@ -548,6 +566,7 @@ class Voice:
                 done.put(RuntimeError(str(e)))
 
         if not begin(0):
+            note("board không cho đọc: đã đóng, tắt giọng đọc hoặc giờ im lặng")
             return False
         threading.Thread(target=make, daemon=True).start()
         end = time.time() + 12
