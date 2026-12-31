@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-FILE = Path(__file__).resolve().parent.parent / ".voice/memory.json"
+FILE = Path(os.environ.get("MAVIS_DATA") or Path(__file__).resolve().parent.parent / ".voice") / "memory.json"
 KEEP_DAYS = 7
 MAX_NOTES = 40     # điều cậu dặn, giữ tới khi cậu bảo quên
 MAX_SHOWN = 12     # số câu cũ gửi kèm mỗi lần hỏi lại

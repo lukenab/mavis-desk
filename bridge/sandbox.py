@@ -1,0 +1,8 @@
+"""Bài kiểm tra import file này trước tiên: mọi thứ ghi ra nằm ở thư mục tạm, không đụng khóa và trí nhớ thật trong .voice."""
+import atexit
+import os
+import tempfile
+
+_folder = tempfile.TemporaryDirectory(prefix="mavis-test-")
+atexit.register(_folder.cleanup)
+os.environ["MAVIS_DATA"] = _folder.name

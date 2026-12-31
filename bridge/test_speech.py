@@ -1,3 +1,4 @@
+import sandbox  # noqa: F401 (phải đứng đầu)
 import io
 import tempfile
 import unittest
@@ -6,10 +7,15 @@ from unittest import mock
 
 import numpy as np
 
+import memory
 import speech
 
 
 class Speech(unittest.TestCase):
+    def test_never_touches_the_real_folder(self):
+        self.assertNotIn(".voice", str(speech.KEY_FILE))
+        self.assertNotIn(".voice", str(memory.FILE))
+
     def test_key_is_encrypted_on_disk(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(speech, "KEY_FILE", Path(d) / "k/eleven.key"):
             speech.save_key("bi-mat-123")

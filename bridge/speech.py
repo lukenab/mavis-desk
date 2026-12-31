@@ -2,6 +2,7 @@
 import ctypes
 import hashlib
 import json
+import os
 import urllib.error
 import urllib.request
 from ctypes import wintypes
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-VOICE_DIR = Path(__file__).resolve().parent.parent / ".voice"
+VOICE_DIR = Path(os.environ.get("MAVIS_DATA") or Path(__file__).resolve().parent.parent / ".voice")
 KEY_FILE = VOICE_DIR / "eleven.key"
 SAID = VOICE_DIR / "said"  # tiếng đã tạo, câu nào lặp lại thì khỏi tốn credit
 KEEP = 200                 # số câu giữ lại, khoảng 20 MB
@@ -33,13 +34,14 @@ def dpapi(name, data):
         ctypes.windll.kernel32.LocalFree(ctypes.cast(dst.data, ctypes.c_void_p))
 
 
-def save_key(key):
-    KEY_FILE.parent.mkdir(exist_ok=True)
-    KEY_FILE.write_bytes(dpapi("CryptProtectData", json.dumps([key]).encode()))
+def save_key(key, file=None):
+    file = file or KEY_FILE
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(dpapi("CryptProtectData", json.dumps([key]).encode()))
 
 
-def load_key():
-    return json.loads(dpapi("CryptUnprotectData", KEY_FILE.read_bytes()))[0]
+def load_key(file=None):
+    return json.loads(dpapi("CryptUnprotectData", (file or KEY_FILE).read_bytes()))[0]
 
 
 def eleven(text, key, model=MODEL, voice=VOICE, timeout=15):
