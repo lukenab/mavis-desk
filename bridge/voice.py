@@ -15,6 +15,7 @@ from pathlib import Path
 import brain
 import butler
 import climate
+import eye
 import knobs
 import mavis
 import memory
@@ -182,6 +183,7 @@ class Voice:
         self.player = music.Player()
         self.asking_song = 0  # đang hỏi lại muốn nghe bài nào, chờ tới lúc nào
         self.asking_sleep = 0  # đang hỏi lại có cho máy ngủ không, chờ tới lúc nào
+        self.looked = False  # Haiku đang giữ ảnh màn hình của câu vừa rồi
         self.done, self.asked, self.said = [], 0, ""  # việc xong chưa báo (lúc xong, số giây đã chạy), board xin báo lúc nào, câu báo gần nhất
         self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
@@ -322,7 +324,10 @@ class Voice:
         note("board không mở được mic")
 
     def warm(self):
-        """Mở sẵn Haiku trong lúc cậu còn đang nói."""
+        """Mở sẵn Haiku trong lúc cậu còn đang nói. Gọi tên lại là chuyện mới, nên bỏ ảnh màn hình cũ."""
+        if self.looked:
+            self.looked = False
+            self.brain.stop()
         try:
             self.brain.start()
         except (RuntimeError, OSError) as e:
@@ -346,13 +351,15 @@ class Voice:
             return done
         if done := self.turn_knob(ways):
             return done
+        if named and (everything := next((e for h in ways if (e := eye.understand(h, fold)) is not None), None)) is not None:
+            return self.look(tick, plain, everything, current()[1])
         if done := self.schedule(tick, plain):
             self.memory.add(plain, done[1])
             return done
         answers = [answer(h, *current()) for h in (heard, *also)]
         result = None if self.memory.recalls(plain) else next((a for a in answers if a[0]), None)
         result = result or self.think(tick, heard, current()[1], answers[0], named)
-        if result and result[0]:
+        if result and result[0] and not self.looked:  # chuyện trên màn hình thì không lưu lại
             self.memory.add(plain, result[1])
         return result
 
@@ -360,7 +367,7 @@ class Voice:
         """Đã hiểu là một lệnh hoặc một câu hỏi Mavis tự trả lời được, khỏi cần so tiếng."""
         if self.asking or max(self.asking_ac, self.asking_song, self.asking_sleep) > time.time():  # đang chờ "tắt", "30", tên bài
             return True
-        return any(music.understand(h, fold) or power.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
+        return any(eye.understand(h, fold) is not None or music.understand(h, fold) or power.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
                    or answer(h, *current())[0] for h in ways)
 
     def match_command(self, tick, named):
@@ -375,6 +382,41 @@ class Voice:
         except (RuntimeError, TimeoutError) as e:
             print("[so lệnh]", e, flush=True)
             return ""
+
+    def look(self, tick, question, everything, usage):
+        """Chụp màn hình rồi hỏi Haiku. Màn hình nhỏ báo trước khi gửi, cậu chạm vào thì thôi. Chỉ gọi khi câu nói có gọi tên."""
+        if power.curtain and power.curtain.poll() is None:
+            return False, *butler.same("The screens are off, sir.")
+        if not brain.allowed(usage):
+            return False, *butler.same("I am saving your limit, sir, so I cannot look.")
+        try:
+            shots = eye.look(everything)
+        except (OSError, ImportError) as e:
+            print("[màn hình]", e, flush=True)
+            return False, *butler.same("I cannot see your screen, sir.")
+        board = self.link.board
+        self.events -= {b"HUSH"}
+        board.write(mavis.encode("V", 1, mavis.clean(question, 60), "Looking at your screen, sir." if mavis.english.on else "Đang xem màn hình...").encode("utf-8"))
+        end = time.time() + 0.8
+        while time.time() < end:
+            if self.cancelled(tick) or b"HUSH" in self.events:
+                note("cậu đã đóng, không gửi ảnh")
+                return None
+            time.sleep(0.02)
+        if not self.call(board, 1):
+            return None
+        note("xem màn hình:", len(shots), "ảnh,", sum(map(len, shots)) // 1024, "KB")
+        try:
+            self.looked = True
+            text = self.brain.ask(question, lambda: self.cancelled(tick), True, images=shots)
+        except (RuntimeError, TimeoutError, OSError) as e:
+            print("[haiku]", e, flush=True)
+            return False, *butler.UNREACHABLE
+        if text is None:
+            return None
+        if text.strip(" .") in ("", "LOOK"):  # chẳng hạn hỏi mật khẩu đang hiện
+            return False, *butler.same("I would rather not say, sir.")
+        return True, brain.tidy(text), text
 
     def switch(self, ways):
         """Lệnh tắt, mở màn hình máy tính và cho máy ngủ. None nếu là chuyện khác."""
@@ -628,6 +670,8 @@ class Voice:
         except (RuntimeError, TimeoutError, OSError) as e:
             print("[haiku]", e, flush=True)
             return False, *butler.UNREACHABLE
+        if (text or "").strip(" .") == "LOOK":
+            return self.look(tick, question, False, usage) if named else None  # không gọi tên thì không chụp
         if knob := knobs.order(text or ""):
             return self.adjust(*knob)
         if op := power.order(text or ""):
