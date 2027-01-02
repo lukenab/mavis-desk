@@ -6,6 +6,7 @@ import climate
 import commands
 import knobs
 import music
+import power
 import voice
 
 OFF, ON, DECOY = "tắt máy lạnh", "bật máy lạnh", ""
@@ -15,7 +16,7 @@ class CommandsTest(unittest.TestCase):
     def test_every_command_is_understood(self):
         for meanings in commands.PHRASES.values():
             for meaning in filter(None, meanings):
-                if music.understand(meaning, voice.fold):
+                if music.understand(meaning, voice.fold) or power.understand(meaning, voice.fold):
                     continue
                 self.assertTrue(climate.understand(meaning, voice.fold) or knobs.understand(meaning, voice.fold), meaning)
                 name = commands.subject(meaning)

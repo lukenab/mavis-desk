@@ -13,6 +13,8 @@ PHRASES = {
         "bài tiếp theo": ["Bài tiếp theo", "Chuyển bài"],
         "tạm dừng nhạc": ["Tạm dừng nhạc", "Dừng nhạc", "Tắt nhạc"],
         "phát tiếp": ["Phát tiếp"],
+        "tắt màn hình": ["Tắt màn hình"],
+        "mở màn hình": ["Mở màn hình", "Bật màn hình"],
         "": ["Đừng tắt máy lạnh", "Đừng bật máy lạnh", "Tắt máy tính", "Bật máy tính",
              "Tắt máy giặt", "Bật máy giặt", "Máy lạnh hư rồi"],
     },
@@ -25,6 +27,8 @@ PHRASES = {
         "next song": ["Next song"],
         "pause the music": ["Pause the music", "Stop the music"],
         "resume the music": ["Resume the music"],
+        "turn off the screen": ["Turn off the screen"],
+        "turn on the screen": ["Turn on the screen"],
         "": ["Don't turn off the AC", "Don't turn on the AC", "Turn off the light", "Turn on the light"],
     },
 }

@@ -7,9 +7,12 @@ import queue
 import re
 import subprocess
 import threading
+import time
 import urllib.parse
 import urllib.request
 import webbrowser
+
+import pc
 
 HOME = "https://www.youtube.com/"
 WHO = r"(tui|toi|minh|em)"
@@ -125,11 +128,21 @@ def chrome():
     return None
 
 
-def show(url=HOME):
-    if exe := chrome():
-        subprocess.Popen([exe, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def show(url=HOME, title="YouTube"):
+    """Mở tab mới rồi đưa Chrome lên trước các cửa sổ khác để cậu nhìn thấy."""
+    exe = chrome()
+    if not exe:
+        return webbrowser.open(url)
+    subprocess.Popen([exe, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    end = time.time() + 6
+    while time.time() < end:  # chờ tab mới hiện tên bài, để không đưa nhầm cửa sổ Chrome khác lên
+        time.sleep(0.3)
+        if found := [h for h, text in pc.windows("chrome.exe") if title[:30] in text]:
+            break
     else:
-        webbrowser.open(url)
+        found = [h for h, _ in pc.windows("chrome.exe")]
+    if not found or not (pc.bring_up(found[0]) or pc.bring_up(found[0])):
+        print("[nhạc] không đưa được Chrome lên trước", flush=True)
 
 
 # Mỗi dòng in ra là một trình phát đã nhận lệnh. MAVIS_IDS: chỉ làm với các trình phát này, trống thì tự chọn.

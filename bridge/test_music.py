@@ -67,7 +67,7 @@ class Talk(unittest.TestCase):
         with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), mock.patch.object(voice, "MODEL", mock.Mock(exists=lambda: True)), \
              mock.patch.object(voice.wake, "POLL", 0), mock.patch.object(voice, "FOLLOW", .3 if again else .05), \
              mock.patch.object(music, "control", control), mock.patch.object(music, "search", lambda n: did.append(("search", n)) or found), \
-             mock.patch.object(music, "show", lambda url="HOME": did.append(("show", url))):
+             mock.patch.object(music, "show", lambda url="HOME", title="": did.append(("show", url))):
             end = time.time() + .7
             while time.time() < end:
                 v.overhear(board, lambda: None, lambda: (ITEMS, usage(used)))

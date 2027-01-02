@@ -150,3 +150,41 @@ def built_in(change=None):
 def screens(change=None):
     """Độ sáng mọi màn hình, màn hình liền máy đứng trước."""
     return built_in(change) + external(change)
+
+
+def windows(exe):
+    """Các cửa sổ đang mở của một chương trình, cửa sổ dùng gần nhất đứng trước: [(cửa sổ, tiêu đề)]."""
+    user, kernel, found = ctypes.windll.user32, ctypes.windll.kernel32, []
+
+    def look(h, _):
+        title, path, size, pid = ctypes.create_unicode_buffer(300), ctypes.create_unicode_buffer(600), wintypes.DWORD(600), wintypes.DWORD()
+        if not user.IsWindowVisible(c_void_p(h)) or not user.GetWindowTextW(c_void_p(h), title, 300):
+            return True
+        user.GetWindowThreadProcessId(c_void_p(h), byref(pid))
+        proc = c_void_p(kernel.OpenProcess(0x1000, False, pid))
+        if proc:
+            kernel.QueryFullProcessImageNameW(proc, 0, path, byref(size))
+            kernel.CloseHandle(proc)
+        if path.value.lower().endswith("\\" + exe):
+            found.append((h, title.value))
+        return True
+    user.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, c_void_p, wintypes.LPARAM)(look), 0)
+    return found
+
+
+def bring_up(h):
+    """Đưa cửa sổ lên trước. Windows chặn chương trình chạy ngầm làm việc này, nên phải mượn quyền của cửa sổ đang đứng trước."""
+    user, kernel = ctypes.windll.user32, ctypes.windll.kernel32
+    user.GetForegroundWindow.restype = c_void_p
+    h = c_void_p(h)
+    if user.IsIconic(h):
+        user.ShowWindow(h, 9)  # mở lại từ thu nhỏ
+    me, front = kernel.GetCurrentThreadId(), user.GetWindowThreadProcessId(c_void_p(user.GetForegroundWindow()), None)
+    joined = front and front != me and user.AttachThreadInput(me, front, True)
+    try:
+        user.BringWindowToTop(h)
+        user.SetForegroundWindow(h)
+    finally:
+        if joined:
+            user.AttachThreadInput(me, front, False)
+    return user.GetForegroundWindow() == h.value

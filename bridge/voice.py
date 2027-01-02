@@ -21,6 +21,7 @@ import memory
 import music
 import nexus
 import pc
+import power
 import speech
 import wake
 from mic import Link
@@ -180,6 +181,7 @@ class Voice:
         self.asking_ac = 0  # đang hỏi lại về máy lạnh, chờ tới lúc nào
         self.player = music.Player()
         self.asking_song = 0  # đang hỏi lại muốn nghe bài nào, chờ tới lúc nào
+        self.asking_sleep = 0  # đang hỏi lại có cho máy ngủ không, chờ tới lúc nào
         self.done, self.asked, self.said = [], 0, ""  # việc xong chưa báo (lúc xong, số giây đã chạy), board xin báo lúc nào, câu báo gần nhất
         self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
@@ -279,7 +281,7 @@ class Voice:
 
     def follow_up(self, board, tick, heard, current):
         """Câu nói ngay sau câu trả lời, không gọi tên. Không chắc là nói với Mavis thì im lặng bỏ qua, màn hình giữ nguyên."""
-        if len(heard.split()) < 2 and not self.asking and not self.asking_ac and not self.asking_song and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
+        if len(heard.split()) < 2 and not self.asking and not self.asking_ac and not self.asking_song and not self.asking_sleep and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
             return
         self.follow = 0
         if ends_talk(heard):
@@ -336,6 +338,8 @@ class Voice:
         ways = heard, *also
         if not self.makes_sense(ways, current) and (command := self.match_command(tick, bool(also))):
             ways = command,
+        if done := self.switch(ways):
+            return done
         if (done := self.tune(tick, ways, current()[1])) != ():
             return done
         if done := self.cool(tick, ways):
@@ -354,9 +358,9 @@ class Voice:
 
     def makes_sense(self, ways, current):
         """Đã hiểu là một lệnh hoặc một câu hỏi Mavis tự trả lời được, khỏi cần so tiếng."""
-        if self.asking or max(self.asking_ac, self.asking_song) > time.time():  # đang chờ "tắt", "30", tên bài
+        if self.asking or max(self.asking_ac, self.asking_song, self.asking_sleep) > time.time():  # đang chờ "tắt", "30", tên bài
             return True
-        return any(music.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
+        return any(music.understand(h, fold) or power.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
                    or answer(h, *current())[0] for h in ways)
 
     def match_command(self, tick, named):
@@ -371,6 +375,31 @@ class Voice:
         except (RuntimeError, TimeoutError) as e:
             print("[so lệnh]", e, flush=True)
             return ""
+
+    def switch(self, ways):
+        """Lệnh tắt, mở màn hình máy tính và cho máy ngủ. None nếu là chuyện khác."""
+        asking, self.asking_sleep = self.asking_sleep > time.time(), 0
+        op = next((op for h in ways if (op := power.understand(h, fold))), None)
+        if asking and (op == "sleep" or any(power.agreed(h, fold) for h in ways)):
+            note("cho máy ngủ")
+            self.player.then, self.player.holding = lambda ids: power.sleep(), True  # đọc xong mới ngủ
+            return True, *butler.same("Good night, sir.")
+        if not op:
+            return None
+        note("màn hình, máy:", op)
+        if op == "sleep":
+            self.asking_sleep = time.time() + ANSWER_WAIT
+            return True, *butler.same("Put the computer to sleep, sir?")
+        if op == "on":
+            power.screens_on()
+            return True, *butler.same("Screens on, sir.")
+
+        def then(ids):
+            if ids:
+                music.control("resume", ids)
+            power.screens_off()
+        self.player.then, self.player.holding = then, True
+        return True, *butler.same("Screens off, sir.")
 
     def tune(self, tick, ways, usage):
         """Lệnh về nhạc và YouTube. () nếu là chuyện khác, None nếu cậu hủy."""
@@ -407,7 +436,7 @@ class Voice:
                 if not found:
                     return False, *butler.same("I could not find that song, sir.")
                 url, title = found
-                then, said = lambda ids: music.show(url), f"Playing {music.short(title)}, sir."
+                then, said = lambda ids: music.show(url, title), f"Playing {music.short(title)}, sir."
             else:
                 if not player.held and not self.aside(tick, lambda: player.held or music.control("look"), 10):
                     if op != "play":

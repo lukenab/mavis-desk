@@ -8,6 +8,7 @@ atexit.register(_folder.cleanup)
 os.environ["MAVIS_DATA"] = _folder.name
 
 import music
+import power
 
 
 def _never(*_):
@@ -15,4 +16,4 @@ def _never(*_):
 
 
 music.control = lambda op, ids=(): []  # không đụng vào nhạc đang phát trên máy
-music.show = music.search = _never
+music.show = music.search = power.screens_off = power.screens_on = power.sleep = _never
