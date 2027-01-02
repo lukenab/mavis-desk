@@ -856,7 +856,7 @@ class Voice:
         if self.ear.began and now - self.asked < POLITE:  # có thể đang gọi Mavis
             return
         self.events -= {b"NOTICE", b"HUSH"}
-        text = butler.finished([sec for at, sec in self.done if now - at < TOGETHER], time.localtime().tm_hour, self.said)
+        text = butler.finished([sec for at, sec in self.done if now - at < TOGETHER], time.localtime().tm_hour, self.said, mavis.english.on)
         try:
             if self.speak(board, tick, text, speech.LINES):
                 self.done, self.said = [], text

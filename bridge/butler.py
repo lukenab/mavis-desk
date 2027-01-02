@@ -176,18 +176,23 @@ DONE_WRY = ("Finished, sir. You may look impressed.", "Done, sir. I barely heard
 DONE_LONG = "Finished at last, sir. That was a long one."
 DONE_LATE = "Done, sir. Perhaps some rest now?"
 DONE_MANY = "Several tasks are done, sir."
+# Cùng ý đó khi màn hình đang để tiếng Việt, theo thứ tự (thường, hóm, việc dài, khuya, nhiều việc)
+DONE_VI = (("Việc xong rồi cậu.", "Claude làm xong rồi cậu.", "Xong rồi, mời cậu xem lại.", "Có kết quả rồi cậu.", "Xong thêm một việc rồi cậu."),
+           ("Xong rồi, không ai than vãn gì cả.", "Xong rồi, tính là công của cả hai nhé."),
+           "Cuối cùng cũng xong, việc này lâu thật.", "Xong rồi, khuya rồi cậu nghỉ chút đi.", "Mấy việc cùng xong rồi cậu.")
 LONG_JOB = 20 * 60  # giây
 
 
-def finished(jobs, hour, last=""):
-    """jobs: số giây mỗi việc vừa xong đã chạy; last: câu vừa nói lần trước, không nói lại."""
+def finished(jobs, hour, last="", en=True):
+    """jobs: số giây mỗi việc vừa xong đã chạy; last: câu vừa nói lần trước, không nói lại; en: nói tiếng Anh hay tiếng Việt."""
+    plain, wry, long, late, many = (DONE, DONE_WRY, DONE_LONG, DONE_LATE, DONE_MANY) if en else DONE_VI
     if len(jobs) > 1:
-        return DONE_MANY
-    if jobs and jobs[0] >= LONG_JOB and last != DONE_LONG:
-        return DONE_LONG
-    if (hour >= 23 or hour < 5) and last != DONE_LATE:
-        return DONE_LATE
-    return choice([line for line in (DONE_WRY if random() < 0.2 else DONE) if line != last])
+        return many
+    if jobs and jobs[0] >= LONG_JOB and last != long:
+        return long
+    if (hour >= 23 or hour < 5) and last != late:
+        return late
+    return choice([line for line in (wry if random() < 0.2 else plain) if line != last])
 
 
 SILENCE = same("I heard nothing, sir.")

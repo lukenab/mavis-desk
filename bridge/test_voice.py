@@ -320,6 +320,7 @@ class JobDone(unittest.TestCase):
         self.assertEqual((board.heard, v.done, v.said), (b"\1\0" * 9000, [], made.call_args[0][0]))
         self.assertEqual(self.announce(v, board).call_count, 0)
 
+    @mock.patch.object(mavis.english, "on", True)
     def test_counts_only_recent_jobs(self):
         v, now = voice.Voice(), time.time()
         for done, many in (([(now, 30), (now, 40)], True), ([(now - 500, 30), (now, 40)], False)):
@@ -481,6 +482,23 @@ class Calling(unittest.TestCase):
         v, sent = self.hear([bytes(8000), None], dict(speech=True, tail=.1))
         self.assertEqual(v.ear.buf, b"")  # board tắt nghe: bỏ tiếng đang giữ
 
+
+
+class DoneInTheSetLanguage(unittest.TestCase):
+    def test_vietnamese(self):
+        b, (plain, wry, long, late, many) = voice.butler, voice.butler.DONE_VI
+        self.assertEqual([b.finished(*x, en=False) for x in (([9, 9], 10), ([1500], 10), ([9], 23))], [many, long, late])
+        self.assertEqual({b.finished([9], 10, en=False) for _ in range(500)}, {*plain, *wry})
+        for line in (*plain, *wry, long, late, many):
+            self.assertEqual(voice.speech.language(line), "vi", line)  # đọc đúng giọng Việt
+
+    def test_follows_the_board(self):
+        for en, lang in ((True, "en"), (False, "vi")):
+            v = voice.Voice()
+            v.events, v.done = {b"NOTICE"}, [(time.time(), 60)]
+            with mock.patch.object(mavis.english, "on", en), mock.patch.object(v, "speak", return_value=True) as speak:
+                v.announce(None, None)
+            self.assertEqual(voice.speech.language(speak.call_args[0][2]), lang)
 
 
 class Hello(unittest.TestCase):
