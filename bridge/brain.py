@@ -18,7 +18,7 @@ IDLE_LIMIT = 600   # giây không hỏi thì đóng, trả lại khoảng 220 MB
 MAX_TURNS = 8      # nhớ vài câu gần nhất để hỏi nối tiếp, rồi bắt đầu lại cho câu hỏi khỏi dài dần
 MAX_USED = {"five": 90, "week": 95}  # % đã dùng; quá mức này thì để dành hạn mức cho việc của cậu
 WAIT = 12          # giây
-SEEN = 170         # chữ, câu trả lời về màn hình: đọc đủ, trên màn hình nhỏ thì cắt bớt
+SPOKEN = 170       # chữ, đọc thành tiếng thì đủ câu, trên màn hình nhỏ thì cắt còn LONGEST
 LONGEST = 108      # chữ, vừa 4 dòng trên màn hình
 PROMPT = """You are Mavis, a calm, dry-witted British butler living in a small desk display. Your words are read aloud.
 Speak Vietnamese to Vietnamese and English to English, with one short plain sentence, ideally under 10 words and never over 14.
@@ -122,8 +122,8 @@ class Brain:
         text = self.ask_once(question, cancelled, named, records, images)
         if text and aside(text):
             print("[haiku] nói ra suy nghĩ, hỏi lại", flush=True)
-            self.stop()  # cuộc trò chuyện này đã lẫn câu hỏng
-            text = self.ask_once(question, cancelled, named, records, images)
+            again = "Trả lời tôi luôn đi: " if re.search("[à-ỹđ]", question.lower()) else "Just tell me: "
+            text = self.ask_once(again + question, cancelled, named, records, images)
             if text and aside(text):
                 raise RuntimeError("Haiku không đưa ra câu trả lời")
         return text
@@ -157,7 +157,7 @@ class Brain:
                     raise TimeoutError("Haiku trả lời quá lâu")
         self.turns += 1
         self.used = time.time()
-        answer = tidy(str(d.get("result") or ""), SEEN if images else LONGEST)
+        answer = tidy(str(d.get("result") or ""), SPOKEN)
         if d.get("is_error") or not answer:
             self.stop()
             raise RuntimeError("Haiku báo lỗi: " + answer)

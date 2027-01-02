@@ -681,12 +681,12 @@ class Voice:
             return self.screen(op)
         if order := music.order(text or ""):
             return self.play(tick, *order)
-        return (True, text, text) if text else None
+        return (True, brain.tidy(text), text) if text else None
 
     def reply(self, board, tick, heard, result):
         """Hiện chữ rồi đọc."""
         ok, text, spoken = result
-        self.quiet_at, self.offered = 0, text.endswith("?")
+        self.quiet_at, self.offered = 0, spoken.endswith("?")
         board.write(mavis.encode("V", int(ok), mavis.clean(heard, 60), mavis.clean(text, 150)).encode("utf-8"))
         try:
             self.speak(board, tick, spoken)
