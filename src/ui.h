@@ -12,6 +12,7 @@ struct Settings {
   bool wake;       // mic luôn mở, chờ gọi "Mavis"
   bool english;    // chữ trên màn hình
   uint8_t loud;    // âm lượng gần nhất khác 0, để bật tiếng lại
+  uint8_t look;    // giao diện hồ cá
 };
 extern Settings settings;
 
@@ -21,6 +22,8 @@ void tap(int x, int y);
 void swipe(int dir);  // +1 trang sau, -1 trang trước
 void nextPage();
 void goHome();  // về trang Chính, đóng thông báo
+void showTank(bool on);  // hồ cá phủ cả màn hình; khung nói chuyện, tin báo, lời nhắc vẫn hiện lên trên
+bool tankShown();
 void draw(LGFX_Sprite& g, float t);
 bool quietNow();   // đang trong giờ im lặng
 bool reminding();  // đang hiện lời nhắc lịch

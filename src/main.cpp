@@ -5,6 +5,7 @@
 #include "config.h"
 #include "display.h"
 #include "model.h"
+#include "tank.h"
 #include "ui.h"
 #include "voice.h"
 
@@ -25,6 +26,7 @@ static void applySettings() {
   prefs.putBool("speak", ui::settings.speak);
   prefs.putBool("wake", ui::settings.wake);
   prefs.putBool("en", ui::settings.english);
+  prefs.putUChar("look", ui::settings.look);
 }
 
 static void fatal(const char* msg) {
@@ -72,6 +74,8 @@ static void pollButton() {  // nút BOOT: sang trang kế
 }
 
 static void updateLed(float t) {
+  static uint32_t ateMs = 0;
+  if (tank::ate()) ateMs = stamp();
   uint8_t r = 0, g = 0, b = 0;
   if (audio::recording() || voice::state() == voice::LISTEN) {
     r = 60;  // đang thu mic
@@ -82,6 +86,8 @@ static void updateLed(float t) {
       if (fmodf(t, 1.f) < 0.5f) r = 40, g = 18;
     } else if (model.notice.kind == 'D' && millis() - model.notice.ms < 5000) {
       g = (uint8_t)(20 + 15 * sinf(t * 6.f));
+    } else if (ui::tankShown()) {
+      if (ateMs && millis() - ateMs < 400) g = (uint8_t)(40 - (millis() - ateMs) / 10);  // cá vừa ăn
     } else if (model.jobCount && model.jobs[0].state == JOB_BUSY) {
       const float k = 0.5f + 0.5f * sinf(t * 2.f);
       r = (uint8_t)(2 + 10 * k);
@@ -166,6 +172,7 @@ void setup() {
   ui::settings.speak = prefs.getBool("speak", true);
   ui::settings.wake = prefs.getBool("wake", true);
   ui::settings.english = prefs.getBool("en", false);
+  ui::settings.look = prefs.getUChar("look", 0) % tank::LOOKS;
   lcd.setRotation(ui::settings.rotation);
   lcd.fillScreen(0);
   lcd.setBrightness(ui::settings.bright);
@@ -175,6 +182,24 @@ void setup() {
   if (!canvas.createSprite(320, 240)) fatal("Khong tao duoc khung hinh");
   audio::init();
   ui::init(applySettings);
+}
+
+// Dòng FPS mỗi 5 giây lúc ở hồ cá, để đo độ mượt qua USB; cầu nối bỏ qua
+static void tankFrames(uint32_t spent) {
+  static uint32_t ms = 0, frames = 0, worst = 0;
+  if (!ui::tankShown()) {
+    ms = frames = worst = 0;
+    return;
+  }
+  if (!ms) ms = stamp();
+  frames++;
+  worst = max(worst, spent);
+  if (millis() - ms < 5000) return;
+  char b[40];
+  snprintf(b, sizeof(b), "FPS %.1f %u\n", frames * 1000.f / (millis() - ms), (unsigned)worst);
+  link_usb::send(b);
+  ms = stamp();
+  frames = worst = 0;
 }
 
 void loop() {
@@ -189,5 +214,7 @@ void loop() {
   canvas.pushSprite(0, 0);
   updateLed(t);
   const uint32_t spent = millis() - start;
-  if (spent < 1000 / TARGET_FPS) delay(1000 / TARGET_FPS - spent);
+  const uint32_t frame = 1000 / (ui::tankShown() ? tank::FPS : TARGET_FPS);
+  tankFrames(spent);
+  if (spent < frame) delay(frame - spent);
 }

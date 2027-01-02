@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "config.h"
 #include "model.h"
+#include "tank.h"
 #include "ui.h"
 #include "voice.h"
 
@@ -119,6 +120,11 @@ void handle(char* s) {
     char b[32];
     snprintf(b, sizeof(b), "SET %d %d %d\n", ui::settings.volume, ui::settings.bright * 100 / 255, ui::settings.loud);
     send(b);
+  } else if (!strcmp(f[0], "TANK") && n >= 2) {  // hồ cá. 0: thoát, 1: mở, 2: mở và cho ăn, khác: chỉ hỏi
+    const int op = atoi(f[1]);
+    if (op >= 0 && op <= 2) ui::showTank(op);
+    if (op == 2) tank::feed();
+    send(ui::tankShown() ? "TANK 1\n" : "TANK 0\n");
   } else if (!strcmp(f[0], "HEAR") && n >= 2) {
     sendOverheard(strtoul(f[1], nullptr, 10));
   } else if (!strcmp(f[0], "CALL") && n >= 2) {  // nghe thấy tên. 0: mở mic nghe câu hỏi; 1: đã có câu hỏi

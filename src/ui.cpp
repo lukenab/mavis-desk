@@ -3,10 +3,11 @@
 #include "audio.h"
 #include "fonts.h"
 #include "model.h"
+#include "tank.h"
 #include "voice.h"
 
 namespace ui {
-Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true, false, DEFAULT_VOLUME};
+Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true, false, DEFAULT_VOLUME, 0};
 
 namespace {
 const char* tr(const char* vi, const char* en) { return settings.english ? en : vi; }
@@ -34,6 +35,7 @@ void loadFont(Font& f, const uint8_t* p, size_t n, int adv) {
 
 enum Page { HOME, JOBS, SETUP, PAGE_COUNT };
 int page = HOME;
+bool inTank = false;
 char detailId[12] = "";  // đang xem chi tiết phiên nào
 uint32_t refreshMs = 0;
 void (*notifySettings)() = nullptr;
@@ -269,28 +271,38 @@ void usageCard(LGFX_Sprite& g, int x, const char* label, const Usage& u, uint32_
   }
 }
 
-// Chỗ bên phải linh vật trong lúc nói chuyện
-void drawVoice(LGFX_Sprite& g, int x, int w) {
+// Chấm đỏ đang thu và sóng tiếng nói của cậu, tallest là chiều cao cột lớn nhất
+void micBars(LGFX_Sprite& g, int dotX, int dotY, int x, int cy, int tallest) {
   static float bars[26];
   static uint32_t lastMs = 0;
   const uint32_t ms = voice::since();
+  if (millis() - lastMs > 45) {
+    if (ms < 100) memset(bars, 0, sizeof(bars));
+    lastMs = millis();
+    memmove(bars, bars + 1, sizeof(bars) - sizeof(bars[0]));
+    bars[25] = audio::micLevel();
+  }
+  if (ms % 1000 < 600) g.fillCircle(dotX, dotY, 4, RED);
+  for (int i = 0; i < 26; i++) {
+    const int h = 4 + (int)((tallest - 4) * bars[i]);
+    g.fillRoundRect(x + i * 8, cy - h / 2, 4, h, 2, TEAL);
+  }
+}
+
+void thinkDots(LGFX_Sprite& g, int x, int y) {
+  for (int i = 0; i < 3; i++) g.fillCircle(x + i * 16, y, 4, (int)(voice::since() / 300 % 3) == i ? TEAL : LINE);
+}
+
+// Chỗ bên phải linh vật trong lúc nói chuyện
+void drawVoice(LGFX_Sprite& g, int x, int w) {
+  const uint32_t ms = voice::since();
   if (voice::state() == voice::LISTEN) {
-    if (millis() - lastMs > 45) {
-      if (ms < 100) memset(bars, 0, sizeof(bars));
-      lastMs = millis();
-      memmove(bars, bars + 1, sizeof(bars) - sizeof(bars[0]));
-      bars[25] = audio::micLevel();
-    }
-    if (ms % 1000 < 600) g.fillCircle(x + 4, 45, 4, RED);
+    micBars(g, x + 4, 45, x, 76, 34);
     put(g, f15, x + 15, 36, TEXT, tr("Đang nghe cậu", "Listening"));
-    for (int i = 0; i < 26; i++) {
-      const int h = 4 + (int)(30 * bars[i]);
-      g.fillRoundRect(x + i * 8, 76 - h / 2, 4, h, 2, TEAL);
-    }
     put(g, f12, x, 104, DIM, tr("Nói xong tự dừng. Chạm: hủy", "Stops when you do. Tap: end"), w);
   } else if (voice::state() == voice::THINK) {
     put(g, f15, x, 42, TEAL, tr("Đang hiểu câu nói", "Thinking"), w);
-    for (int i = 0; i < 3; i++) g.fillCircle(x + 4 + i * 16, 78, 4, (int)(ms / 300 % 3) == i ? TEAL : LINE);
+    thinkDots(g, x + 4, 78);
     if (ms > 2000) put(g, f12, x, 98, DIM, tr("Lần đầu chờ thêm vài giây", "The first time takes longer"), w);
   } else {
     g.fillRoundRect(x - 6, 32, w + 12, 90, 8, CARD);
@@ -315,6 +327,32 @@ void speechBars(LGFX_Sprite& g, int cx, int cy) {
   for (int i = 0; i < 9; i++) {
     const int h = 3 + (int)(14 * bars[i]);
     g.fillRoundRect(cx - 26 + i * 6, cy - h / 2, 3, h, 1, TEAL);
+  }
+}
+
+// Nói chuyện trong lúc đang ở hồ cá: khung ở đáy, cá vẫn bơi phía trên
+void drawTankVoice(LGFX_Sprite& g) {
+  const voice::State s = voice::state();
+  if (s == voice::LISTEN || s == voice::THINK) {
+    g.fillRoundRect(44, 176, 232, 54, 10, CARD);
+    g.drawRoundRect(44, 176, 232, 54, 10, TEAL);
+    if (s == voice::LISTEN) {
+      put(g, f15, 74, 181, TEXT, tr("Đang nghe cậu", "Listening"));
+      micBars(g, 62, 190, 57, 213, 22);
+    } else {
+      putCenter(g, f15, W / 2, 181, TEAL, tr("Đang hiểu câu nói", "Thinking"));
+      thinkDots(g, W / 2 - 16, 213);
+    }
+  } else if (s == voice::ANSWER) {
+    const int lines = constrain(glyphs(voice::text) / 36 + 1, 1, 4), h = 37 + lines * 15, y = 232 - h;
+    const bool speaking = audio::saying();
+    g.fillRoundRect(8, y, 304, h, 10, CARD);
+    char b[210];
+    snprintf(b, sizeof(b), "“%s”", voice::heard);
+    if (voice::heard[0]) put(g, f12, 20, y + 6, DIM, b, speaking ? 214 : 280);
+    if (speaking) speechBars(g, 274, y + 12);
+    g.drawFastHLine(20, y + 24, 280, LINE);
+    wrap(g, f12, 20, y + 28, 280, lines, 15, voice::ok ? TEXT : AMBER, voice::text);
   }
 }
 
@@ -674,6 +712,10 @@ void swipe(int dir) {
     closeNotice();
     return;
   }
+  if (inTank) {
+    settings.look = (settings.look + 1) % tank::LOOKS;
+    return notifySettings();
+  }
   detailId[0] = 0;
   page = constrain(page + dir, 0, PAGE_COUNT - 1);
 }
@@ -684,9 +726,17 @@ void goHome() {
   page = HOME;
 }
 
+void showTank(bool on) {
+  inTank = on;
+  page = HOME;
+  detailId[0] = 0;
+}
+bool tankShown() { return inTank; }
+
 void nextPage() {
   if (reminding()) return closeReminder(false);
   closeNotice();
+  if (inTank) return showTank(false);
   detailId[0] = 0;
   page = (page + 1) % PAGE_COUNT;
 }
@@ -698,6 +748,11 @@ void tap(int x, int y) {
   }
   if (noticeVisible()) {
     closeNotice();
+    return;
+  }
+  if (inTank) {
+    if (voice::state() != voice::OFF) voice::close();
+    else tank::tap(x, y);
     return;
   }
   if (y >= NAV_Y - 4) {
@@ -729,12 +784,21 @@ void tap(int x, int y) {
 }
 
 void draw(LGFX_Sprite& g, float t) {
-  g.fillScreen(BG);
-  if (page != HOME && voice::state() != voice::OFF) voice::close();  // rời trang giữa lúc nói
-  if (page == HOME) drawHome(g, t);
-  else if (page == JOBS) drawJobs(g);
-  else drawSetup(g);
-  nav(g);
+  if (inTank) {
+    tank::draw(g, settings.look);
+    if (!link_usb::online()) {
+      g.fillCircle(13, 30, 4, RED);
+      put(g, f12, 24, 23, TEXT, tr("Mất kết nối", "Disconnected"));
+    }
+    drawTankVoice(g);
+  } else {
+    g.fillScreen(BG);
+    if (page != HOME && voice::state() != voice::OFF) voice::close();  // rời trang giữa lúc nói
+    if (page == HOME) drawHome(g, t);
+    else if (page == JOBS) drawJobs(g);
+    else drawSetup(g);
+    nav(g);
+  }
   if (reminding()) drawReminder(g);
   else if (noticeVisible()) drawNotice(g);
 }
