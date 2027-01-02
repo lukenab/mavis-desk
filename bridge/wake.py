@@ -10,6 +10,7 @@ POLL = 0.25        # giây giữa hai lần xin tiếng
 PAUSE = 0.7        # giây im lặng thì coi như nói xong một câu
 KEEP = 16000       # byte giữ lại khi chưa có tiếng người (nửa giây), để không mất đầu câu
 LONGEST = 288000   # byte, 9 giây: dài hơn thì không phải đang gọi Mavis
+NAME_FIT = -4.0    # chỉ nghe được mỗi cái tên khi có gợi ý: tiếng phải khớp trên mức này, kẻo "mở cửa" cũng thành tên
 RETRY = 5          # giây chờ khi board hoặc bộ nhận giọng có lỗi
 
 
@@ -31,6 +32,13 @@ def called(heard, fold, sound):
     if plain[end:end + 1] == ["oi"]:  # "Mavis ơi"
         end += 1
     return " ".join(words[end:]).strip(" ,.!?…")
+
+
+def called_softly(ways, fit, fold, sound):
+    """Như called(), cho các cách nghe có gợi ý tên."""
+    found = [rest for heard in ways if (rest := called(heard, fold, sound)) is not None]
+    rest = max(found, key=len, default=None)
+    return None if rest == "" and fit < NAME_FIT else rest
 
 
 class Ear:

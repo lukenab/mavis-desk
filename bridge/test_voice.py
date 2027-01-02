@@ -220,6 +220,8 @@ class FakeWorker:
         self.cmds.append((cmd, len(data)))
         if cmd["op"] == "command":  # không khớp lệnh nào
             return self.replies.put(dict(id=self.last, text=""))
+        if cmd["op"] == "name" and "ways" not in (self.todo or [{}])[0]:  # bài kiểm tra không nói gì: vẫn không ra tên
+            return self.replies.put(dict(id=self.last, ways=[], fit=-99.0))
         self.replies.put(dict(id=self.last - 1, text="cũ"))  # trả lời trễ của lần trước, phải bị bỏ qua
         if self.todo:
             self.replies.put(dict(self.todo.pop(0), id=self.last))
@@ -434,6 +436,16 @@ class Calling(unittest.TestCase):
         self.assertEqual(re.findall(r"NEXT\t(\d)", sent), ["1", "0"])  # tiếng động ngắn: hiện lại câu trả lời
         _, sent = self.hear([bytes(8000)] * 3, dict(speech=True, tail=.1), dict(speech=True, tail=.1), dict(speech=False, tail=0))
         self.assertNotIn("NEXT", sent)  # ngoài 5 giây thì màn hình yên
+
+    def test_second_listen_with_the_name_as_a_hint(self):
+        soft = lambda *ways, fit=-2.0: self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text="May live."),
+                                                 dict(ways=list(ways), fit=fit), dict(text="Mavis, what is Nexus doing?"))
+        v, sent = soft("Baby", "Mavis, what is Nexus")
+        self.assertIn("V\t1\twhat is Nexus doing\tNexus is running its tests, sir.", sent)
+        self.assertEqual([c["op"] for c, _ in v.worker.cmds], ["audio", "text", "name", "text"])
+        self.assertRegex(soft("Mavis", "Mavis")[1], r"V\t1\tMavis\t")
+        for ways, fit in ((("Mavis", "Mavis"), -5.5), (("Mattress", "Mattress"), -1.0), ((), -99.0)):
+            self.assertNotIn("CALL", soft(*ways, fit=fit)[1], ways)
 
     def test_lost_reply_is_asked_again(self):
         board = FakeBoard(0)

@@ -6,3 +6,13 @@ import tempfile
 _folder = tempfile.TemporaryDirectory(prefix="mavis-test-")
 atexit.register(_folder.cleanup)
 os.environ["MAVIS_DATA"] = _folder.name
+
+import music
+
+
+def _never(*_):
+    raise AssertionError("bài kiểm tra không được mở trình duyệt hay lên mạng")
+
+
+music.control = lambda op, ids=(): []  # không đụng vào nhạc đang phát trên máy
+music.show = music.search = _never

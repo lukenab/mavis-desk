@@ -18,6 +18,7 @@ import climate
 import knobs
 import mavis
 import memory
+import music
 import nexus
 import pc
 import speech
@@ -177,6 +178,8 @@ class Voice:
         self.nexus = nexus.Nexus()
         self.asking = None  # đang hỏi lại "tăng hay giảm": (của Mavis hay không, cái cần chỉnh, chờ tới lúc nào)
         self.asking_ac = 0  # đang hỏi lại về máy lạnh, chờ tới lúc nào
+        self.player = music.Player()
+        self.asking_song = 0  # đang hỏi lại muốn nghe bài nào, chờ tới lúc nào
         self.done, self.asked, self.said = [], 0, ""  # việc xong chưa báo (lúc xong, số giây đã chạy), board xin báo lúc nào, câu báo gần nhất
         self.shown = 0  # màn hình đang báo gì về câu hỏi tiếp, xem show_next
 
@@ -194,18 +197,21 @@ class Voice:
         heard = self.ear.poll(self.link)
         rest = wake.called(heard, fold, sound) if heard else None
         if self.events & {b"HUSH", b"VOICE CANCEL"}:  # cậu chạm để đóng câu trả lời
-            self.follow = 0
+            self.follow = self.quiet_at = 0
+        self.free_music()
         if not heard:
             return self.show_next(board)
         if rest is None:
             if (self.ear.heard_at or time.time()) < self.follow:
                 note("câu nói tiếp, không gọi tên")
                 self.follow_up(board, tick, heard, current)
-            else:
-                note("có người nói, không nghe ra tên")
-            return
+                return
+            rest = self.name_again(tick)
+            if rest is None:
+                return note("có người nói, không nghe ra tên")
         note("được gọi tên", "kèm câu hỏi" if rest else "")
         self.extra = 0
+        self.player.hold()
         try:
             if not self.call(board, 1):
                 note("board đang bận, bỏ câu này")
@@ -225,6 +231,33 @@ class Voice:
             print("[gọi tên]", e, flush=True)
         finally:
             self.ear.rest()
+
+    def name_again(self, tick):
+        """Lần đầu không ra tên thì nghe lại với gợi ý tên. Trả về như wake.called()."""
+        self.events -= {b"HUSH", b"VOICE CANCEL"}
+        try:
+            self.worker.send(op="name")
+            r = self.wait_reply(tick, time.time() + 10)
+            if not r:
+                return None
+            rest = wake.called_softly(r["ways"], r["fit"], fold, sound)
+            if rest is not None or wake.called_softly(r["ways"], 0, fold, sound) is not None:
+                note("nghe lại ra tên,", "nhận" if rest is not None else "nhưng tiếng không đủ giống,", "điểm", r["fit"])
+            return rest
+        except (RuntimeError, TimeoutError) as e:
+            print("[gọi tên]", e, flush=True)
+            return None
+
+    def free_music(self):
+        """Nói chuyện xong thì trả nhạc lại, hoặc mở bài vừa nhờ. Chờ đọc hết câu, và chờ hết lượt hỏi tiếp nếu không nhờ gì về nhạc."""
+        now = time.time()
+        if not self.player.holding or self.again or now < self.quiet_at:
+            return
+        if self.player.then:
+            self.follow = 0  # lời bài hát không được thành câu hỏi tiếp
+        elif now < self.follow or self.shown:
+            return
+        self.player.release()
 
     def show_next(self, board):
         """Cậu vừa cất tiếng hỏi tiếp thì màn hình hiện ngay "Đang nghe cậu" (1), nói xong thì "Đang hiểu" (2), không thì thôi (0)."""
@@ -246,7 +279,7 @@ class Voice:
 
     def follow_up(self, board, tick, heard, current):
         """Câu nói ngay sau câu trả lời, không gọi tên. Không chắc là nói với Mavis thì im lặng bỏ qua, màn hình giữ nguyên."""
-        if len(heard.split()) < 2 and not self.asking and not self.asking_ac and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
+        if len(heard.split()) < 2 and not self.asking and not self.asking_ac and not self.asking_song and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
             return
         self.follow = 0
         if ends_talk(heard):
@@ -303,6 +336,8 @@ class Voice:
         ways = heard, *also
         if not self.makes_sense(ways, current) and (command := self.match_command(tick, bool(also))):
             ways = command,
+        if (done := self.tune(tick, ways, current()[1])) != ():
+            return done
         if done := self.cool(tick, ways):
             return done
         if done := self.turn_knob(ways):
@@ -319,9 +354,9 @@ class Voice:
 
     def makes_sense(self, ways, current):
         """Đã hiểu là một lệnh hoặc một câu hỏi Mavis tự trả lời được, khỏi cần so tiếng."""
-        if self.asking or self.asking_ac > time.time():  # đang chờ "tắt", "30"
+        if self.asking or max(self.asking_ac, self.asking_song) > time.time():  # đang chờ "tắt", "30", tên bài
             return True
-        return any(climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
+        return any(music.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
                    or answer(h, *current())[0] for h in ways)
 
     def match_command(self, tick, named):
@@ -336,6 +371,89 @@ class Voice:
         except (RuntimeError, TimeoutError) as e:
             print("[so lệnh]", e, flush=True)
             return ""
+
+    def tune(self, tick, ways, usage):
+        """Lệnh về nhạc và YouTube. () nếu là chuyện khác, None nếu cậu hủy."""
+        asking, self.asking_song = self.asking_song > time.time(), 0
+        found = next((c for h in ways if (c := music.understand(h, fold))), None)
+        if not found and asking:
+            found = "play", ways[-1].strip(" ,.!?…")
+        if not found:
+            return ()
+        op, name = found
+        if op == "play" and name and brain.allowed(usage):  # tên bài hay bị nghe sai: nhờ Haiku sửa, không được thì dùng chữ nghe được
+            try:
+                fixed = self.brain.ask(f"Play {name}" if asking else ways[-1], lambda: self.cancelled(tick), True)
+                if fixed is None:
+                    return None
+                fixed = music.order(fixed)
+                name = fixed[1] if fixed and fixed[0] == "play" else name
+            except (RuntimeError, TimeoutError, OSError) as e:
+                print("[haiku]", e, flush=True)
+        return self.play(tick, op, name)
+
+    def play(self, tick, op, name=""):
+        """Hẹn việc về nhạc để làm khi Mavis đọc xong, cho khỏi lẫn tiếng."""
+        player = self.player
+        try:
+            if op == "open":
+                def then(ids):
+                    if ids:
+                        music.control("resume", ids)
+                    music.show()
+                said = "Opening YouTube, sir."
+            elif op == "play" and name:
+                found = self.aside(tick, lambda: music.search(name), 10)
+                if not found:
+                    return False, *butler.same("I could not find that song, sir.")
+                url, title = found
+                then, said = lambda ids: music.show(url), f"Playing {music.short(title)}, sir."
+            else:
+                if not player.held and not self.aside(tick, lambda: player.held or music.control("look"), 10):
+                    if op != "play":
+                        return False, *butler.same("Nothing is playing, sir.")
+                    self.asking_song = time.time() + ANSWER_WAIT
+                    return True, *butler.same("Which song, sir?")
+                if op == "pause":
+                    self.aside(tick, lambda: player.held or music.control("pause"), 10)
+                    player.keep_quiet()
+                    return True, *butler.same("Paused, sir.")
+                action = "resume" if op == "play" else op
+                then = lambda ids: music.control(action, ids)
+                said = {"next": "Next one, sir.", "previous": "Going back one, sir.", "resume": "Carrying on, sir."}[action]
+        except (OSError, TimeoutError, subprocess.SubprocessError) as e:
+            print("[nhạc]", e, flush=True)
+            return False, *butler.same("I could not reach YouTube, sir." if op == "play" and name else "I cannot control the player, sir.")
+        player.then, player.holding = then, True
+        note("nhạc:", op)
+        return True, *butler.same(said)
+
+    def aside(self, tick, work, limit):
+        """Làm một việc chậm ở luồng của trình phát, trong lúc đó màn hình vẫn cập nhật."""
+        done = queue.Queue()
+
+        def job():
+            try:
+                done.put((True, work()))
+            except Exception as e:
+                done.put((False, e))
+        self.player.jobs.put(job)
+        end = time.time() + limit
+        while done.empty():
+            if time.time() > end:
+                raise TimeoutError("việc về nhạc quá lâu")
+            tick()
+            self.link.lines()
+            time.sleep(0.02)
+        ok, value = done.get()
+        if not ok:
+            raise value
+        return value
+
+    def cancelled(self, tick):
+        tick()
+        self.link.lines()
+        return bool(self.events & {b"VOICE CANCEL", b"VOICE START"})
 
     def cool(self, tick, ways):
         """Lệnh máy lạnh. Các cách hiểu không khớp nhau, hoặc chưa rõ, thì hỏi lại chứ không đoán. None nếu là chuyện khác."""
@@ -470,9 +588,7 @@ class Voice:
             return False, *butler.saving(nexus.spoken_time(at) + day)
 
         def cancelled():
-            tick()
-            self.link.lines()
-            return bool(self.events & {b"VOICE CANCEL", b"VOICE START"})
+            return self.cancelled(tick)
         try:
             records = self.memory.context(question)
             if self.nexus.connected and nexus.about(fold(question)):
@@ -484,6 +600,8 @@ class Voice:
             return False, *butler.UNREACHABLE
         if knob := knobs.order(text or ""):
             return self.adjust(*knob)
+        if order := music.order(text or ""):
+            return self.play(tick, *order)
         return (True, text, text) if text else None
 
     def reply(self, board, tick, heard, result):
@@ -508,6 +626,7 @@ class Voice:
         self.attach(board)
         self.events &= KEEP
         self.extra = 0
+        self.player.hold()
         self.warm()
         try:
             heard = self.listen(board, tick, self.hints(current), time.time() + timeout)

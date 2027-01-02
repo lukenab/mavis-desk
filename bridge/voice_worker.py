@@ -3,6 +3,7 @@
 Nhận qua stdin: một dòng JSON, kèm n byte PCM 16 bit 16 kHz nếu có. Trả lời mỗi lệnh một dòng JSON.
   {"op": "audio", "reset": bool, "n": byte}  -> {"speech": bool, "tail": giây im sau tiếng nói cuối}
   {"op": "command", "named": bool}  -> {"text": câu lệnh khớp nhất với tiếng vừa nghe, "" nếu không có}
+  {"op": "name"}  -> {"ways": [các cách nghe đầu câu khi có gợi ý tên], "fit": tiếng khớp với "Mavis" tới đâu}
   {"op": "text", "words": {"vi": "gợi ý", "en": "gợi ý"}}  -> {"text": câu nghe được}
 Âm thanh chỉ nằm trong bộ nhớ, không ghi ra đĩa.
 """
@@ -22,6 +23,7 @@ import numpy as np
 import commands
 
 RATE = 16000
+NAME_PART = 4  # giây đầu câu được nghe lại để tìm tên
 
 
 def normalize(pcm):
@@ -79,6 +81,30 @@ def score_commands(model, pcm, named=False):
     return scores
 
 
+def listen_for_name(model, pcm):
+    """Nghe lại đầu câu, lần này có gợi ý tên. Gợi ý có thể làm Whisper tự bịa ra tên, nên kèm điểm khớp để bên gọi xét."""
+    from faster_whisper.audio import pad_or_trim
+    from faster_whisper.tokenizer import Tokenizer
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    found = get_speech_timestamps(normalize(pcm), VadOptions(min_silence_duration_ms=300))
+    if not found:
+        return dict(ways=[], fit=-99.0)
+    start = max(0, found[0]["start"] - RATE // 4)
+    x, ways = normalize(pcm[start:start + NAME_PART * RATE]), []
+    for lang, hint in ((language(model, pcm), "Mavis"), ("en", "Hey Mavis")):
+        parts, _ = model.transcribe(x, language=lang, beam_size=5, condition_on_previous_text=False, vad_filter=True, hotwords=hint)
+        ways.append(" ".join(p.text.strip() for p in parts))
+    features = model.feature_extractor(x)
+    encoded, fit = model.encode(pad_or_trim(features)), -99.0
+    for lang in ("vi", "en"):
+        tok = Tokenizer(model.hf_tokenizer, True, task="transcribe", language=lang)
+        name = len(tok.encode(" Mavis"))
+        for text in (" Mavis", " Hey Mavis"):
+            probs = model.model.align(encoded, tok.sot_sequence, [tok.encode(text)], min(features.shape[-1], 3000))[0].text_token_probs
+            fit = max(fit, float(np.log(np.maximum(probs[-name:], 1e-9)).mean()))
+    return dict(ways=ways, fit=round(fit, 2))
+
+
 def load_model():
     from faster_whisper import WhisperModel
     path = str(ENV / "whisper-turbo-ct2")
@@ -119,6 +145,8 @@ def main():
                 pcm = np.frombuffer(clip, dtype="<i2")
                 if cmd["op"] == "text":
                     reply = dict(text=transcribe(loaded["model"], pcm, cmd.get("words")))
+                elif cmd["op"] == "name":
+                    reply = listen_for_name(loaded["model"], pcm)
                 else:
                     short = 0 < spoken_seconds(pcm) <= commands.LONGEST
                     reply = dict(text=commands.choose(score_commands(loaded["model"], pcm, cmd["named"])) if short else "")
