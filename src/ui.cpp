@@ -57,6 +57,7 @@ const char* skip(const char* s, int n) {
 void put(LGFX_Sprite& g, Font& f, int x, int y, uint16_t color, const char* s, int maxW = W) {
   const int fit = maxW / f.adv;
   g.setFont(&f.vlw);
+  g.setTextDatum(lgfx::top_left);  // hồ cá căn giữa chữ nổi trên cùng canvas
   g.setTextColor(color);
   if (glyphs(s) <= fit) {
     g.drawString(s, x, y);
