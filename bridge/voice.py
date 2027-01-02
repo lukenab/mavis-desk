@@ -12,6 +12,7 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
+import apps
 import brain
 import butler
 import climate
@@ -358,6 +359,8 @@ class Voice:
             return done
         if op := next((op for h in ways if (op := tank.understand(h, fold))), None):
             return self.aquarium(op)
+        if app := next((a for h in ways if (a := apps.understand(h, fold))), None):
+            return self.launch(app)
         if (done := self.tune(tick, ways, current()[1])) != ():
             return done
         if done := self.cool(tick, ways):
@@ -386,7 +389,7 @@ class Voice:
         """Đã hiểu là một lệnh hoặc một câu hỏi Mavis tự trả lời được, khỏi cần so tiếng."""
         if self.asking or max(self.asking_ac, self.asking_song, self.asking_sleep) > time.time():  # đang chờ "tắt", "30", tên bài
             return True
-        return any(eye.understand(h, fold) is not None or music.understand(h, fold) or power.understand(h, fold) or tank.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
+        return any(eye.understand(h, fold) is not None or music.understand(h, fold) or power.understand(h, fold) or tank.understand(h, fold) or apps.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
                    or answer(h, *current())[0] for h in ways)
 
     def match_command(self, tick, named):
@@ -471,6 +474,17 @@ class Voice:
         except TimeoutError:
             return False, *butler.same("My display did not respond, sir.")
         return True, *butler.same(dict(out="Back to work, sir.", feed="Dinner is served, sir.").get(op, "The aquarium, sir."))
+
+    @staticmethod
+    def launch(app):
+        """Mở một app trên máy tính, hoặc đưa lên trước nếu đang mở."""
+        note("mở app:", app)
+        try:
+            got = apps.start(app)
+        except OSError as e:
+            print("[app]", e, flush=True)
+            return False, *butler.same(f"I could not open {app}, sir.")
+        return bool(got), *butler.same({"new": f"Opening {app}, sir.", "front": f"{app} is in front of you, sir."}.get(got, f"{app} is not installed, sir."))
 
     def tune(self, tick, ways, usage):
         """Lệnh về nhạc và YouTube. () nếu là chuyện khác, None nếu cậu hủy."""
@@ -710,6 +724,8 @@ class Voice:
             return self.screen(op)
         if op := tank.order(text or ""):
             return self.aquarium(op)
+        if app := apps.order(text or ""):
+            return self.launch(app)
         if order := music.order(text or ""):
             return self.play(tick, *order)
         return (True, brain.tidy(text), text) if text else None
