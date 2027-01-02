@@ -5,6 +5,7 @@
 #include "config.h"
 #include "display.h"
 #include "model.h"
+#include "net.h"
 #include "tank.h"
 #include "ui.h"
 #include "voice.h"
@@ -181,6 +182,7 @@ void setup() {
   canvas.setPsram(true);
   if (!canvas.createSprite(320, 240)) fatal("Khong tao duoc khung hinh");
   audio::init();
+  net::init();
   ui::init(applySettings);
 }
 

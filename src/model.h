@@ -80,6 +80,7 @@ namespace link_usb {
 void init();
 void poll();
 bool online();
+bool overWifi();  // đang nối không dây
 void send(const char* text);
 void requestRefresh();
 void sendLanguage();  // để máy tính gửi việc đang làm và thông báo đúng tiếng

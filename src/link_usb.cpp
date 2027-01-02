@@ -3,14 +3,24 @@
 #include "audio.h"
 #include "config.h"
 #include "model.h"
+#include "net.h"
 #include "tank.h"
 #include "ui.h"
 #include "voice.h"
 
 Model model = {};
 
+// Nói chuyện với máy tính. Ưu tiên dây USB, không có dây thì dùng đường Wi-Fi của net.cpp
 namespace link_usb {
 namespace {
+constexpr uint32_t USB_HOLD_MS = 5000;  // máy tính gửi tin mỗi giây, im lâu hơn thế là dây đã rút
+bool wireless = false;
+uint32_t usbMs = 0, netSession = 0;
+
+size_t ready() { return wireless ? net::available() : max(0, Serial.available()); }
+size_t take(uint8_t* dst, size_t n) { return wireless ? net::read(dst, n) : Serial.read(dst, n); }
+size_t give(const uint8_t* src, size_t n) { return wireless ? net::write(src, n) : Serial.write(src, n); }
+
 char line[1200];
 size_t len = 0;
 bool overflow = false;
@@ -49,9 +59,9 @@ void pollRaw() {
   static uint8_t trash[512];
   const bool keep = audio::saying() && rawFrom == audio::sayReceived() && rawFrom + rawBytes / 2 <= audio::SAY_MAX;
   uint8_t* dst = (uint8_t*)(audio::sayBuffer() + rawFrom);
-  while (rawGot < rawBytes && Serial.available() > 0) {
-    const size_t want = min<size_t>(rawBytes - rawGot, Serial.available());
-    const size_t n = keep ? Serial.read(dst + rawGot, want) : Serial.read(trash, min(want, sizeof(trash)));
+  while (rawGot < rawBytes && ready() > 0) {
+    const size_t want = min<size_t>(rawBytes - rawGot, ready());
+    const size_t n = keep ? take(dst + rawGot, want) : take(trash, min(want, sizeof(trash)));
     if (!n) break;
     rawGot += n;
     rawMs = millis();
@@ -68,9 +78,11 @@ void sendPcm(size_t from, const int16_t* pcm, size_t samples) {
   const uint8_t* p = (const uint8_t*)pcm;
   const size_t bytes = samples * 2;
   Serial.setTxTimeoutMs(200);
-  Serial.printf("CLIP %u %u %08x\n", (unsigned)from, (unsigned)samples, (unsigned)esp_rom_crc32_le(0, p, bytes));
+  char head[48];
+  const int k = snprintf(head, sizeof(head), "CLIP %u %u %08x\n", (unsigned)from, (unsigned)samples, (unsigned)esp_rom_crc32_le(0, p, bytes));
+  give((const uint8_t*)head, k);
   for (size_t i = 0; i < bytes;) {
-    const size_t w = Serial.write(p + i, min<size_t>(1024, bytes - i));
+    const size_t w = give(p + i, min<size_t>(1024, bytes - i));
     if (!w) break;
     i += w;
   }
@@ -107,6 +119,13 @@ void handle(char* s) {
   }
   if (!strcmp(f[0], "PING")) {
     send("HELLO mavis-desk 1\n");
+  } else if (!strcmp(f[0], "KEY") && n >= 3) {  // KEY <mã> <khóa hex>: ghép để nối Wi-Fi, chỉ nhận qua dây
+    if (!wireless) net::setKey(f[1], f[2]);
+  } else if (!strcmp(f[0], "NET")) {  // để kiểm tra từ máy tính
+    char b[80];
+    snprintf(b, sizeof(b), "NET up=%d paired=%d linked=%d heap=%u block=%u\n", net::up(), net::paired(), net::linked(),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    send(b);
   } else if (!strcmp(f[0], "REC") && n >= 2) {  // thu mic: REC <giây>, lấy bằng PEEK
     recAnnounce = audio::record(atoi(f[1]));
     send(recAnnounce ? "REC OK\n" : "REC BUSY\n");
@@ -234,6 +253,18 @@ void handle(char* s) {
     model.notice.fresh = true;
   }
 }
+
+// Đổi đường nối thì bỏ phần đang nhận dở
+void pickSource() {
+  if (Serial.available() > 0) usbMs = stamp();
+  const bool want = net::linked() && !(usbMs && millis() - usbMs < USB_HOLD_MS);
+  if (want == wireless && (!want || netSession == net::session())) return;
+  wireless = want;
+  netSession = net::session();
+  len = rawBytes = 0;
+  overflow = false;
+  inCount = inTotal = 0;
+}
 }  // namespace
 
 void init() {
@@ -245,22 +276,24 @@ void init() {
 // Driver USB đôi khi giữ tin lại trong bộ đệm tới lần ghi kế tiếp,
 // nên sau mỗi tin gửi thêm một dòng trống để đẩy nó đi (cầu nối bỏ qua dòng trống).
 void send(const char* text) {
-  Serial.print(text);
+  give((const uint8_t*)text, strlen(text));
   kickMs = stamp();
 }
 
 void poll() {
+  pickSource();
   if (recAnnounce && !audio::recording()) {
     recAnnounce = false;
     send("RECDONE\n");
   }
   if (kickMs && millis() - kickMs >= KICK_AFTER_MS) {
     kickMs = 0;
-    Serial.print("\n");
+    give((const uint8_t*)"\n", 1);
   }
   if (rawBytes) pollRaw();
-  while (!rawBytes && Serial.available() > 0) {
-    const char c = (char)Serial.read();
+  while (!rawBytes && ready() > 0) {
+    uint8_t c;
+    if (!take(&c, 1)) break;
     if (c == '\n') {
       line[len] = 0;
       if (len && !overflow) handle(line);
@@ -275,6 +308,7 @@ void poll() {
 }
 
 bool online() { return model.rxMs && millis() - model.rxMs < LINK_TIMEOUT_MS; }
+bool overWifi() { return wireless && online(); }
 void requestRefresh() { send("REFRESH\n"); }
 void sendLanguage() { send(ui::settings.english ? "LANG en\n" : "LANG vi\n"); }
 }  // namespace link_usb

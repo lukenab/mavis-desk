@@ -2,30 +2,19 @@
 
 #include "audio.h"
 #include "fonts.h"
+#include "kit.h"
 #include "model.h"
+#include "net.h"
 #include "tank.h"
 #include "voice.h"
+#include "wifi_ui.h"
 
 namespace ui {
 Settings settings = {BACKLIGHT_LEVEL, DEFAULT_ROTATION, true, DEFAULT_VOLUME, true, true, true, false, DEFAULT_VOLUME, 0};
 
-namespace {
-const char* tr(const char* vi, const char* en) { return settings.english ? en : vi; }
-
-constexpr uint16_t rgb(uint32_t c) {
-  return (uint16_t)(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F));
-}
-constexpr uint16_t BG = rgb(0x12151A), CARD = rgb(0x1F242C), LINE = rgb(0x39414D), TEXT = rgb(0xF2EFE8),
-                   DIM = rgb(0x9AA3AF), CORAL = rgb(0xE07B56), GREEN = rgb(0x6CC49A), AMBER = rgb(0xF2B84B),
-                   RED = rgb(0xF0635A), TEAL = rgb(0x5DB7C9), DARK = rgb(0x23130D);
-constexpr int W = 320, NAV_Y = 210;
-
-struct Font {
-  lgfx::PointerWrapper data;
-  lgfx::VLWfont vlw;
-  int adv;
-};
 Font f12, f15, f26;
+
+namespace {
 
 void loadFont(Font& f, const uint8_t* p, size_t n, int adv) {
   f.data.set(p, n);
@@ -40,13 +29,15 @@ char detailId[12] = "";  // đang xem chi tiết phiên nào
 uint32_t refreshMs = 0;
 void (*notifySettings)() = nullptr;
 
+}  // namespace
+
 // ---- chữ: font đơn cách nên bề rộng = số ký tự * adv ----
 int glyphs(const char* s) {
   int n = 0;
   for (; *s; s++) n += (*s & 0xC0) != 0x80;
   return n;
 }
-const char* skip(const char* s, int n) {
+static const char* skip(const char* s, int n) {
   while (*s && n > 0) {
     s++;
     while ((*s & 0xC0) == 0x80) s++;
@@ -54,7 +45,7 @@ const char* skip(const char* s, int n) {
   }
   return s;
 }
-void put(LGFX_Sprite& g, Font& f, int x, int y, uint16_t color, const char* s, int maxW = W) {
+void put(LGFX_Sprite& g, Font& f, int x, int y, uint16_t color, const char* s, int maxW) {
   const int fit = maxW / f.adv;
   g.setFont(&f.vlw);
   g.setTextDatum(lgfx::top_left);  // hồ cá căn giữa chữ nổi trên cùng canvas
@@ -74,6 +65,8 @@ void putRight(LGFX_Sprite& g, Font& f, int right, int y, uint16_t c, const char*
 void putCenter(LGFX_Sprite& g, Font& f, int cx, int y, uint16_t c, const char* s) {
   put(g, f, cx - glyphs(s) * f.adv / 2, y, c, s);
 }
+
+namespace {
 // Xuống dòng theo từ, dòng cuối bị dài thì thêm "…"
 void wrap(LGFX_Sprite& g, Font& f, int x, int y, int maxW, int lines, int lh, uint16_t c, const char* s) {
   const int fit = maxW / f.adv;
@@ -144,7 +137,9 @@ void micIcon(LGFX_Sprite& g, int x, int y, uint16_t c) {
 
 void header(LGFX_Sprite& g, const char* title) {
   g.fillCircle(13, 16, 4, link_usb::online() ? GREEN : RED);
-  put(g, f15, 24, 7, TEXT, title, 220);
+  const bool wifi = link_usb::overWifi();
+  if (wifi) wifi_ui::waves(g, 34, 20, GREEN);
+  put(g, f15, wifi ? 50 : 24, 7, TEXT, title, wifi ? 195 : 220);
   char b[8] = "--:--";
   if (const uint32_t e = nowEpoch()) {
     const uint32_t s = (uint32_t)((int64_t)e + model.tz) % 86400;
@@ -393,9 +388,23 @@ void upcoming(LGFX_Sprite& g, int x, int w) {
   }
 }
 
+// Chưa nối với máy tính: mời nối Wi-Fi
+constexpr int WIFI_Y = 146, WIFI_H = 36;
+void drawOffline(LGFX_Sprite& g) {
+  g.fillRoundRect(8, 40, 304, 156, 10, CARD);
+  wifi_ui::waves(g, 160, 78, net::up() ? TEAL : DIM);
+  putCenter(g, f15, 160, 92, TEXT, tr("Chưa nối với máy tính", "Not connected to the PC"));
+  putCenter(g, f12, 160, 116, DIM, net::up()       ? tr("Đang tìm máy tính qua Wi-Fi", "Looking for it over Wi-Fi")
+                                   : net::saved() ? tr("Đang vào mạng Wi-Fi đã lưu", "Joining your saved Wi-Fi")
+                                                  : tr("Cắm dây USB, hoặc nối qua Wi-Fi", "Plug in USB, or connect over Wi-Fi"));
+  g.fillRoundRect(70, WIFI_Y, 180, WIFI_H, 7, CORAL);
+  putCenter(g, f15, 160, WIFI_Y + 8, DARK, net::saved() ? tr("Xem Wi-Fi", "Wi-Fi details") : tr("Nối Wi-Fi", "Connect Wi-Fi"));
+}
+
 void drawHome(LGFX_Sprite& g, float t) {
   header(g, tr("Trợ lý Claude", "Claude Assistant"));
   const bool on = link_usb::online();
+  if (!on && voice::state() == voice::OFF) return drawOffline(g);
   const Job* j = model.jobCount ? &model.jobs[0] : nullptr;
   const bool talking = voice::state() != voice::OFF, listening = voice::state() == voice::LISTEN;
   const int agents = on && !talking ? model.agents : 0;
@@ -518,12 +527,6 @@ void stepTile(LGFX_Sprite& g, int i, const char* label, const char* value, uint1
   putCenter(g, f15, x + 120, y + 3, TEXT, "+");
   putCenter(g, f12, x + 74, y + 5, color, value);
 }
-void buttonTile(LGFX_Sprite& g, int i, const char* label, const char* value, bool on = false) {
-  const int x = tile(g, i, label), y = TILE_Y + i / 2 * TILE_H + 22;
-  g.fillRoundRect(x + 8, y, 132, 25, 6, on ? CORAL : LINE);
-  putCenter(g, f12, x + 74, y + 5, on ? DARK : TEXT, value);
-}
-
 // Ô có hai công tắc
 void pairTile(LGFX_Sprite& g, int i, const char* a, bool aOn, const char* b, bool bOn) {
   const int x = tile(g, i, a), y = TILE_Y + i / 2 * TILE_H + 22;
@@ -532,6 +535,16 @@ void pairTile(LGFX_Sprite& g, int i, const char* a, bool aOn, const char* b, boo
     const bool on = k ? bOn : aOn;
     g.fillRoundRect(x + 8 + k * 69, y, 63, 25, 6, on ? CORAL : LINE);
     putCenter(g, f12, x + 39 + k * 69, y + 5, on ? DARK : TEXT, on ? tr("Bật", "On") : tr("Tắt", "Off"));
+  }
+}
+
+// Ô có hai nút bấm
+void twoButtons(LGFX_Sprite& g, int i, const char* a, const char* textA, const char* b, const char* textB, bool onB = false) {
+  const int x = tile(g, i, a), y = TILE_Y + i / 2 * TILE_H + 22;
+  putRight(g, f12, x + 138, y - 17, DIM, b);
+  for (int k = 0; k < 2; k++) {
+    g.fillRoundRect(x + 8 + k * 69, y, 63, 25, 6, k && onB ? CORAL : LINE);
+    putCenter(g, f12, x + 39 + k * 69, y + 5, k && onB ? DARK : TEXT, k ? textB : textA);
   }
 }
 
@@ -545,18 +558,9 @@ void drawSetup(LGFX_Sprite& g) {
   else stepTile(g, 1, tr("Âm lượng", "Volume"), settings.volume ? b : tr("Tắt", "Off"), settings.volume ? TEXT : RED);
   pairTile(g, 2, tr("Đèn báo", "LED"), settings.led, tr("Giọng đọc", "Speech"), settings.speak);
   pairTile(g, 3, tr("Im ban đêm", "Quiet night"), settings.night, tr("Gọi tên", "Wake"), settings.wake);
-  const int lx = tile(g, 4, tr("Màn hình", "Screen")), ly = TILE_Y + 2 * TILE_H + 22;
-  putRight(g, f12, lx + 138, ly - 17, DIM, tr("Ngôn ngữ", "Language"));
-  for (int k = 0; k < 2; k++) {
-    g.fillRoundRect(lx + 8 + k * 69, ly, 63, 25, 6, LINE);
-    putCenter(g, f12, lx + 39 + k * 69, ly + 5, TEXT, k ? tr("Việt", "English") : tr("Lật", "Flip"));
-  }
-  if (model.five.valid)
-    snprintf(b, sizeof(b), tr("Hạn mức: %s trước", "Usage: %s ago"),
-             span(model.usageAge + (millis() - model.usageMs) / 1000).c_str());
-  else
-    strcpy(b, tr("Hạn mức: chưa có", "Usage: none yet"));
-  buttonTile(g, 5, b, refreshMs && millis() - refreshMs < 4000 ? tr("Đang đọc…", "Reading…") : tr("Cập nhật", "Refresh"));
+  twoButtons(g, 4, tr("Màn hình", "Screen"), tr("Lật", "Flip"), tr("Ngôn ngữ", "Language"), tr("Việt", "English"));
+  twoButtons(g, 5, tr("Hạn mức", "Usage"), refreshMs && millis() - refreshMs < 4000 ? tr("Đang đọc", "Reading") : tr("Cập nhật", "Refresh"),
+             "Wi-Fi", net::up() ? tr("Đã nối", "Joined") : net::saved() ? tr("Đang nối", "Joining") : tr("Nối", "Connect"), net::up());
 }
 
 void tapSetup(int x, int y) {
@@ -586,6 +590,7 @@ void tapSetup(int x, int y) {
       }
       break;
     default:
+      if (dir > 0) return wifi_ui::open();
       refreshMs = stamp();
       link_usb::requestRefresh();
       return;
@@ -713,6 +718,7 @@ void swipe(int dir) {
     closeNotice();
     return;
   }
+  if (wifi_ui::shown()) return wifi_ui::swipe(dir);
   if (inTank) {
     settings.look = (settings.look + 1) % tank::LOOKS;
     return notifySettings();
@@ -728,6 +734,7 @@ void goHome() {
 }
 
 void showTank(bool on) {
+  if (on) wifi_ui::close();
   inTank = on;
   page = HOME;
   detailId[0] = 0;
@@ -737,6 +744,7 @@ bool tankShown() { return inTank; }
 void nextPage() {
   if (reminding()) return closeReminder(false);
   closeNotice();
+  if (wifi_ui::shown()) return wifi_ui::close();
   if (inTank) return showTank(false);
   detailId[0] = 0;
   page = (page + 1) % PAGE_COUNT;
@@ -751,6 +759,7 @@ void tap(int x, int y) {
     closeNotice();
     return;
   }
+  if (wifi_ui::shown()) return wifi_ui::tap(x, y);
   if (inTank) {
     if (voice::state() != voice::OFF) voice::close();
     else tank::tap(x, y);
@@ -762,7 +771,9 @@ void tap(int x, int y) {
     return;
   }
   if (page == HOME) {
-    if (y > 32 && y < 122) {
+    if (!link_usb::online() && voice::state() == voice::OFF) {
+      if (y >= WIFI_Y - 6 && y < WIFI_Y + WIFI_H + 6 && x >= 60 && x < 260) wifi_ui::open();
+    } else if (y > 32 && y < 122) {
       if (voice::state() != voice::OFF) {
         voice::close();
       } else if (x < 100) {  // chạm linh vật: nói chuyện
@@ -785,7 +796,11 @@ void tap(int x, int y) {
 }
 
 void draw(LGFX_Sprite& g, float t) {
-  if (inTank) {
+  if (wifi_ui::shown()) {
+    g.fillScreen(BG);
+    if (voice::state() != voice::OFF) voice::close();
+    wifi_ui::draw(g);
+  } else if (inTank) {
     tank::draw(g, settings.look);
     if (!link_usb::online()) {
       g.fillCircle(13, 30, 4, RED);
