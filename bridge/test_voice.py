@@ -444,7 +444,7 @@ class Calling(unittest.TestCase):
         self.assertIn("V\t1\twhat is Nexus doing\tNexus is running its tests, sir.", sent)
         self.assertEqual([c["op"] for c, _ in v.worker.cmds], ["audio", "text", "name", "text"])
         self.assertRegex(soft("Mavis", "Mavis")[1], r"V\t1\tMavis\t")
-        for ways, fit in ((("Mavis", "Mavis"), -5.5), (("Mattress", "Mattress"), -1.0), ((), -99.0)):
+        for ways, fit in ((("Mavis", "Mavis"), -5.5), (("Baby", "Mavis, what is Nexus"), -4.9), (("Mattress", "Mattress"), -1.0), ((), -99.0)):
             self.assertNotIn("CALL", soft(*ways, fit=fit)[1], ways)
 
     def test_lost_reply_is_asked_again(self):
