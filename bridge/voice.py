@@ -25,6 +25,7 @@ import nexus
 import pc
 import power
 import speech
+import tank
 import wake
 from mic import Link
 
@@ -355,6 +356,8 @@ class Voice:
             ways = command,
         if done := self.switch(ways):
             return done
+        if op := next((op for h in ways if (op := tank.understand(h, fold))), None):
+            return self.aquarium(op)
         if (done := self.tune(tick, ways, current()[1])) != ():
             return done
         if done := self.cool(tick, ways):
@@ -383,7 +386,7 @@ class Voice:
         """Đã hiểu là một lệnh hoặc một câu hỏi Mavis tự trả lời được, khỏi cần so tiếng."""
         if self.asking or max(self.asking_ac, self.asking_song, self.asking_sleep) > time.time():  # đang chờ "tắt", "30", tên bài
             return True
-        return any(eye.understand(h, fold) is not None or music.understand(h, fold) or power.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
+        return any(eye.understand(h, fold) is not None or music.understand(h, fold) or power.understand(h, fold) or tank.understand(h, fold) or climate.understand(h, fold) or knobs.understand(h, fold) or nexus.ask(fold(h), [], datetime.now())
                    or answer(h, *current())[0] for h in ways)
 
     def match_command(self, tick, named):
@@ -459,6 +462,15 @@ class Voice:
             power.screens_off()
         self.player.then, self.player.holding = then, True
         return True, *butler.same("Screens off, sir.")
+
+    def aquarium(self, op):
+        """Hồ cá trên màn hình của Mavis."""
+        note("hồ cá:", op)
+        try:
+            self.link.request(b"TANK\t%d\n" % dict(out=0, feed=2).get(op, 1), b"TANK ")
+        except TimeoutError:
+            return False, *butler.same("My display did not respond, sir.")
+        return True, *butler.same(dict(out="Back to work, sir.", feed="Dinner is served, sir.").get(op, "The aquarium, sir."))
 
     def tune(self, tick, ways, usage):
         """Lệnh về nhạc và YouTube. () nếu là chuyện khác, None nếu cậu hủy."""
@@ -696,6 +708,8 @@ class Voice:
             return self.adjust(*knob)
         if op := power.order(text or ""):
             return self.screen(op)
+        if op := tank.order(text or ""):
+            return self.aquarium(op)
         if order := music.order(text or ""):
             return self.play(tick, *order)
         return (True, brain.tidy(text), text) if text else None
