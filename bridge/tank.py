@@ -7,6 +7,7 @@ GO = r"(chuyen|doi|qua|sang|vao|mo|bat|hien|xem|ve|cho (tui|toi|minh) xem)"
 IN = (rf"({GO} )*(man hinh )?(che do |mode )?{TANK}( mode)?( len)?"
       rf"|((switch|change|go|turn|move)( it)?( over)?( back)?( to| into| on)? |(open|show|start|enter|display)( me| up)? |put on )?{FISH}( mode| screen| view)?( on)?")
 OUT = (rf"(thoat|tat|dong|roi|ra|het)( khoi)?( che do| man hinh)? ({TANK}|ca)|({GO} )*(man hinh|trang|che do) (chinh|binh thuong|mavis)|ve trang chu"
+       r"|((quay|tro|di|chuyen|ra|cho|lai) )*(ve|vi|be|de|lai|toi|den|ra|voi|why|way) (cai )?(man|mang|mat|manh) (hinh|hin) (chinh|chin|chih|trinh|chien)"
        rf"|(exit|close|leave|quit|stop|hide|end|turn off|switch off)( from)? {FISH}( mode| screen| view)?|turn {FISH}( mode)? off"
        r"|((go|switch|change|take me)( back)?( to)? |back to )(the )?(home|main|normal)( screen| page| mode)?|home screen")
 FEED = rf"cho (dan |may con )?ca an( com| moi)?|feed( the| my)? fish(es)?|(tha|rai) (thuc an|moi)( cho ca)?"
