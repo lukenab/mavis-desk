@@ -25,6 +25,7 @@ import music
 import nexus
 import pc
 import power
+import projects
 import speech
 import tank
 import wake
@@ -190,6 +191,7 @@ class Voice:
         self.asking_ac = 0  # đang hỏi lại về máy lạnh, chờ tới lúc nào
         self.player = music.Player()
         self.asking_song = 0  # đang hỏi lại muốn nghe bài nào, chờ tới lúc nào
+        self.asking_project = None  # đang hỏi lại mở dự án nào: (đã rõ một dự án chưa, các dự án, chờ tới lúc nào)
         self.asking_sleep = 0  # đang hỏi lại có cho máy ngủ không, chờ tới lúc nào
         self.looked = False  # Haiku đang giữ ảnh màn hình của câu vừa rồi
         self.done, self.asked, self.said = [], 0, ""  # việc xong chưa báo (lúc xong, số giây đã chạy), board xin báo lúc nào, câu báo gần nhất
@@ -291,10 +293,11 @@ class Voice:
 
     def follow_up(self, board, tick, heard, current):
         """Câu nói ngay sau câu trả lời, không gọi tên. Không chắc là nói với Mavis thì im lặng bỏ qua, màn hình giữ nguyên."""
-        if len(heard.split()) < 2 and not self.offered and not self.asking and not self.asking_ac and not self.asking_song and not self.asking_sleep and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
+        if len(heard.split()) < 2 and not self.offered and not self.asking and not self.asking_ac and not self.asking_song and not self.asking_sleep and not self.asking_project and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
             return
         self.follow = 0
         if ends_talk(heard):
+            self.asking_project = None
             return
         self.events &= KEEP
         try:
@@ -344,6 +347,8 @@ class Voice:
     def consider(self, tick, heard, current, also=(), named=True):
         """Dặn nhớ hay bảo quên -> câu Mavis tự trả lời được -> hỏi Haiku. also: cách hiểu khác của cùng câu nói."""
         plain = wake.called(heard, fold, sound) or heard
+        if done := self.project((plain, *also)):
+            return done
         if said := self.memory.command(plain, named):
             if "orgotten" in said:
                 self.brain.stop()  # Haiku đang mở cũng phải quên
@@ -474,6 +479,55 @@ class Voice:
         except TimeoutError:
             return False, *butler.same("My display did not respond, sir.")
         return True, *butler.same(dict(out="Back to work, sir.", feed="Dinner is served, sir.").get(op, "The aquarium, sir."))
+
+    def project(self, ways):
+        """Mở dự án bằng VS Code, luôn hỏi lại trước. None nếu là chuyện khác; khi đó câu đang hỏi dở cũng bỏ, không mở gì."""
+        waiting, self.asking_project = self.asking_project, None
+        if waiting and waiting[2] > time.time():
+            sure, among, _ = waiting
+            no = next((rest for h in ways if (rest := projects.refused(h, fold)) is not None), None)
+            if sure and no is None and any(power.agreed(h, fold) for h in ways):
+                return self.open_project(among[0])
+            names = ways if no is None else [no]
+            if found := next((f for n in names if (f := projects.match(n, among if not sure else projects.folders(), fold, sound, 0.85 if sure else projects.SAME))), None):
+                return self.confirm_project(found)
+            if no is not None:
+                return True, *butler.same("Very well, sir.")
+        asked = [a for h in ways if (a := projects.understand(h, fold))]
+        for name, clear in asked:
+            if found := projects.match(name, projects.folders(), fold, sound, projects.SAME if clear else 0.9):
+                return self.confirm_project(found)
+        if any(clear for _, clear in asked):
+            return self.confirm_project([], any(name for name, _ in asked))
+        return None
+
+    def confirm_project(self, found, named=True):
+        everything = projects.folders()
+        if not everything:
+            return False, *butler.same("I have no project folders yet, sir.")
+        if not found and named:
+            return False, *butler.same("I found no such project, sir.")
+        self.asking_sleep = 0  # chữ "có" sắp tới chỉ được trả lời một câu hỏi
+        found = found[:3]
+        self.asking_project = len(found) == 1, found or everything, time.time() + ANSWER_WAIT
+        note("hỏi lại dự án:", ", ".join(p.name for p in found) or "chưa rõ")
+        if not found:
+            return True, *butler.same("Which project, sir?")
+        if len(found) > 1:
+            return True, *butler.same(", ".join(p.name for p in found[:-1]) + f" or {found[-1].name}, sir?")
+        text = f"Open {re.sub('[-_]+', ' ', found[0].name)} in VS Code, sir?"
+        return True, f"{text} {found[0].parent.name}\\{found[0].name}", text
+
+    @staticmethod
+    def open_project(path):
+        name = re.sub("[-_]+", " ", path.name)
+        note("mở dự án:", path.name)
+        try:
+            done = projects.open_in_code(path)
+        except OSError as e:
+            print("[dự án]", e, flush=True)
+            done = False
+        return done, *butler.same(f"Opening {name}, sir." if done else f"I could not open {name}, sir.")
 
     @staticmethod
     def launch(app):
@@ -724,6 +778,8 @@ class Voice:
             return self.screen(op)
         if op := tank.order(text or ""):
             return self.aquarium(op)
+        if name := projects.order(text or ""):
+            return self.confirm_project(projects.match(name, projects.folders(), fold, sound))
         if app := apps.order(text or ""):
             return self.launch(app)
         if order := music.order(text or ""):
