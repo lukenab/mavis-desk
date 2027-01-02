@@ -48,7 +48,7 @@ Sound needs a small speaker on the board's 1.25 mm 2-pin **speaker** socket (4 �
 ## How it works
 
 ```text
-Claude Code ──► bridge/mavis.py (Python on your PC) ──USB serial──► ESP32-S3
+Claude Code ──► bridge/mavis.py (Python on your PC) ──USB or Wi-Fi──► ESP32-S3
 ```
 
 | Data | Source |
@@ -76,6 +76,16 @@ pwsh -NoProfile -File tools/install-autostart.ps1
 ```
 
 This adds a `MAVIS` shortcut to your Startup folder and starts the bridge hidden. Delete the shortcut (`Win+R`, `shell:startup`) to turn it off. The log is `bridge/mavis.log`.
+
+### Wi-Fi (optional)
+
+The board can talk to your PC over Wi-Fi, so it only needs a USB charger. The PC must be on, running the bridge, and on the same network.
+
+1. Plug the board into the PC once with the bridge running. The bridge gives it a private key over USB (needs Python 3.13+ on the PC).
+2. On the board, tap **Nối Wi-Fi** on the home page, or **Wi-Fi** in settings. Pick a network and type the password, or tap **Dùng điện thoại** and scan the code to type it on your phone.
+3. When it says **Đã nối không dây**, move the board to a charger. USB is used first whenever it is plugged in.
+
+Only 2.4 GHz networks with a normal password (WPA2/WPA3) or no password work. Networks that need an account or a login page, and networks that stop devices from seeing each other (common at schools and cafés), do not.
 
 ### Voice (optional)
 
@@ -144,11 +154,13 @@ For units that already work in the Panasonic Comfort Cloud app. This uses the un
 - **Upload fails or the port is busy**: only one program can use the USB port. End the `pythonw.exe` process running `mavis.py` in Task Manager, then upload again.
 - **Colors look inverted or swapped**: change `LCD_INVERT` or `LCD_RGB_ORDER` in `src/config.h`.
 - **No sound**: check that volume is not "Tắt" and that it is not quiet hours. "Lỗi" means the audio codec was not found.
-- **"Mất kết nối" (disconnected)**: check the USB cable and that the bridge is running.
+- **"Chưa nối với máy tính" (not connected)**: check the USB cable or Wi-Fi, and that the bridge is running.
+- **"Chưa thấy máy tính" (PC not found) after joining Wi-Fi**: the PC must be on the same network. The board listens on TCP 47820 and UDP 47821; the PC opens the connection, so it needs no incoming firewall rule.
 
 ## Privacy and limitations
 
-- Session names and activity go to the board over the USB cable. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Apart from this, the questions below, song searches, and reading your schedule from Nexus, the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
+- Session names and activity go to the board over the USB cable or your local Wi-Fi. If spoken answers are set up, the text of each answer, including plain-ASCII session names, is sent to ElevenLabs. Names with Vietnamese letters, file names, and commands are not. Apart from this, the questions below, song searches, and reading your schedule from Nexus, the bridge makes no network requests. The `claude` command contacts Anthropic to read your usage.
+- Over Wi-Fi everything, including microphone audio, is encrypted (TLS 1.2) with a random key shared once over USB; a device without the key cannot connect. The PC keeps the key encrypted for your Windows account in `.voice/wifi.key`. The board keeps the key and the Wi-Fi password in its flash **unencrypted**, so someone holding the board could read them. Tap **Quên mạng này** before giving it away.
 - A question Mavis cannot answer from its own data is sent as text to Claude Haiku, with the date, time, and up to eight recent questions. That includes any session name you say in it. Audio is never sent.
 - Questions, answers, and notes are kept as plain text in `.voice/memory.json` on your PC: questions and answers for 7 days, notes until you have them forgotten. Your notes are sent to Haiku when a question mentions you ("my", "I"), and matching past questions when you ask about earlier conversations. Do not have it remember passwords.
 - With calling by name on (the default once voice is set up), the microphone is always open and all speech near the board is transcribed on your PC to look for the name. The microphone icon next to the clock is teal while it is open. Sentences without the name are discarded and never logged. The exception is the 5 seconds after an answer: a sentence started then is treated as a possible follow-up question, and its text goes to Claude Haiku if Mavis cannot answer it itself. Haiku ignores it if it does not seem meant for Mavis. Saying "thank you" or tapping the answer ends this early. Turn it off with "Gọi tên" in settings; the microphone then opens only when you tap the mascot (icon and LED turn red).

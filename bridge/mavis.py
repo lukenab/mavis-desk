@@ -1,4 +1,4 @@
-"""Cầu nối Claude Code -> màn hình ESP32 (ES3C28P) qua cáp USB.
+"""Cầu nối Claude Code -> màn hình ESP32 (ES3C28P) qua cáp USB hoặc Wi-Fi (wifi.py).
 
 Chỉ ĐỌC dữ liệu trên máy, không sửa cấu hình Claude. Lịch thì đọc từ Nexus (nexus.py). Chỉ hai thứ được gửi ra mạng:
 câu trả lời đem đọc thành tiếng (speech.py) và câu hỏi ngoài danh sách (brain.py, kèm phần trí nhớ hoặc lịch liên quan). Dữ liệu trên màn hình:
@@ -25,6 +25,7 @@ from pathlib import Path
 import psutil
 
 import english
+import wifi
 
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 WORK = Path(tempfile.gettempdir()) / "mavis-desk"  # thư mục trống để chạy lệnh claude của chính cầu nối
@@ -546,30 +547,65 @@ def notice(n, spoken=False):
     return encode("N", n[0], clean(title, 30), clean(text, 110), int(spoken))
 
 
-# ---------------------------------------------------------------- cổng USB
+# ---------------------------------------------------------------- nối với board
 
-def find_board(port=None):
+def usb_ports():
+    from serial.tools import list_ports
+    return [p.device for p in list_ports.comports() if p.vid in (0x303A, 0x1A86)]
+
+
+def greet(board, seconds=5):
+    """Hỏi tới khi board trả lời đúng tên."""
+    end, heard = time.time() + seconds, b""
+    while time.time() < end:
+        board.write(b"PING\n")
+        part = board.read(200)
+        heard = heard[-200:] + part
+        if b"HELLO mavis-desk" in heard:
+            return True
+        if not part:
+            time.sleep(0.1)
+    return False
+
+
+def find_usb(port=None):
     """Mở cổng và chỉ nhận đúng board đã nạp firmware mavis-desk (trả lời HELLO)."""
     import serial
-    from serial.tools import list_ports
-    names = [port] if port else [p.device for p in list_ports.comports() if p.vid in (0x303A, 0x1A86)]
-    for name in names:
+    for name in [port] if port else usb_ports():
         try:
             s = serial.Serial(name, 115200, timeout=0.2, write_timeout=2)
         except serial.SerialException as e:
             print(f"[usb] không mở được {name}: {e}", flush=True)
             continue
         try:
-            end = time.time() + 5
-            while time.time() < end:
-                s.write(b"PING\n")
-                if b"HELLO mavis-desk" in s.read(200):
-                    s.timeout = 0
-                    print(f"[usb] đã nối với màn hình ở {name}", flush=True)
-                    return s
+            if greet(s):
+                s.timeout = 0
+                try:
+                    s.write(wifi.pair_line())  # để sau này nối được qua Wi-Fi
+                except RuntimeError as e:
+                    print("[wifi] chưa ghép được:", e, flush=True)
+                print(f"[usb] đã nối với màn hình ở {name}", flush=True)
+                return s
         except serial.SerialException:
             pass
         s.close()
+    return None
+
+
+def find_board(port=None):
+    """Dây USB trước, không có dây mới tìm trong mạng Wi-Fi."""
+    if board := find_usb(port):
+        return board
+    board = None if port else wifi.find()
+    if board is None:
+        return None
+    try:
+        if greet(board, 8):  # vừa rút dây thì board chờ 5 giây mới chuyển sang Wi-Fi
+            print("[wifi] đã nối không dây với màn hình", flush=True)
+            return board
+    except OSError:
+        pass
+    board.close()
     return None
 
 
@@ -621,6 +657,9 @@ def main():
             state["at"], items = time.time(), sessions.read()
             board.write((frame(items, usage) + plan(voice.nexus)).encode("utf-8"))
 
+    def air():
+        return getattr(board, "wireless", False)
+
     items = []
     while True:
         items = sessions.read()
@@ -641,6 +680,7 @@ def main():
                 continue
             waiting_printed = False
             voice.attach(board)
+            ports, looked = set(usb_ports()) if air() else None, time.time()
         try:
             voice.nexus.poll()
             news = "".join(notice(n, n[1] == JOB_DONE and voice.can_announce) for n in notes)
@@ -664,6 +704,10 @@ def main():
                     voice.events.discard(b"REFRESH")
                     usage.refresh()
                     voice.nexus.refresh()
+                for line in [e for e in voice.events if e.startswith(b"WIFI ")]:
+                    voice.events.discard(line)
+                    if not air():
+                        wifi.probe(line[5:].decode("ascii", "replace"))
                 if b"SNOOZE" in voice.events:
                     voice.events.discard(b"SNOOZE")
                     voice.nexus.snooze()
@@ -672,10 +716,14 @@ def main():
                 time.sleep(0.03)
             while voice.again:
                 voice.converse(board, tick, lambda: (items, usage))
+            if air() and time.time() - looked > 3:
+                looked = time.time()
+                if set(usb_ports()) - ports:
+                    raise OSError("vừa cắm dây USB, tui chuyển sang dùng dây")
             if time.time() - voice.link.at > BOARD_SILENT:  # màn hình vẫn chạy nhưng gọi tên và chạm đều không tới
                 raise OSError(f"board im lặng từ {time.strftime('%H:%M:%S', time.localtime(voice.link.at))}, tui mở lại cổng")
         except OSError as e:  # SerialException là OSError: rút cáp, board khởi động lại
-            print("[usb] mất kết nối:", e, flush=True)
+            print("[wifi]" if air() else "[usb]", "mất kết nối:", e, flush=True)
             board.close()
             board = None
             continue
