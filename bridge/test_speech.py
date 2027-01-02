@@ -29,6 +29,15 @@ class Speech(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, want):
                     speech.eleven("a", "k")
 
+    def test_reads_in_the_language_of_the_answer(self):
+        for text, want in (("Nghe cậu buồn, tôi cũng thấy lo. Mở nhạc nhẹ nhé?", "vi"), ("10, thưa cậu.", "vi"), ("Nghỉ đi.", "vi"),
+                           ("Canberra, sir.", "en"), ("Playing Lạc Trôi, sir.", "en"), ("10, sir.", "en"), ("", "en"),
+                           ("Your next task is Báo cáo SWP391, due on Monday at nine", "en")):
+            self.assertEqual(speech.language(text), want, text)
+        with mock.patch.object(speech.urllib.request, "urlopen") as net:
+            speech.eleven("Nghỉ một chút nhé.", "k")
+        self.assertIn(b'"language_code": "vi"', net.call_args[0][0].data)
+
     def test_same_sentence_is_paid_once(self):
         tone = (np.sin(np.arange(16000) / 8) * 9000).astype("<i2").tobytes()
         with tempfile.TemporaryDirectory() as d, mock.patch.object(speech, "SAID", Path(d) / "said"), \

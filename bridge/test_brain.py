@@ -51,6 +51,17 @@ class BrainTest(unittest.TestCase):
         self.assertRegex(self.ask("fresh"), "^1 ")
         self.assertEqual(len(self.calls), 2)
 
+    def test_thoughts_are_never_read_aloud(self):
+        leak = "Vietnamese question, so reply in Vietnamese."
+        for said in (leak, "Vietnamese request, so reply in Vietnamese as Mavis. One short sentence, under 10 words."):
+            self.assertTrue(brain.aside(said), said)
+        for said in ("Cậu cứ kể, tôi đang nghe đây.", "Vietnamese is a tonal language, sir.", "He did not reply, sir.", "NONE", "PLAY Lạc Trôi"):
+            self.assertFalse(brain.aside(said), said)
+        with mock.patch.object(self.b, "ask_once", side_effect=[leak, "Chào cậu."]):
+            self.assertEqual(self.ask("chào"), "Chào cậu.")
+        with mock.patch.object(self.b, "ask_once", side_effect=[leak, leak]):
+            self.assertRaises(RuntimeError, self.ask, "chào")
+
     def test_trouble_never_leaks_into_next_answer(self):
         self.assertRaises(RuntimeError, self.ask, "bad")
         self.assertRaises(RuntimeError, self.ask, "die")

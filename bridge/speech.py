@@ -3,6 +3,8 @@ import ctypes
 import hashlib
 import json
 import os
+import re
+import unicodedata
 import urllib.error
 import urllib.request
 from ctypes import wintypes
@@ -45,10 +47,17 @@ def load_key(file=None):
     return json.loads(dpapi("CryptUnprotectData", (file or KEY_FILE).read_bytes()))[0]
 
 
+def language(text):
+    """"vi" nếu câu viết bằng tiếng Việt. Câu tiếng Anh có nhắc một tên Việt vẫn là "en"."""
+    words = re.findall(r"\w+", unicodedata.normalize("NFC", text.lower()))
+    marked = sum(any(c in "ăâđêôơư" or c in "àáãèéìíòóõùúýĩũ" or "ạ" <= c <= "ỹ" for c in w) for w in words)
+    return "vi" if marked * 5 >= len(words) * 2 and marked and "sir" not in words else "en"
+
+
 def eleven(text, key, model=MODEL, voice=VOICE, timeout=15):
     """PCM 16 bit, 16 kHz, mono"""
     req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_16000",
-                                 json.dumps({"text": text, "model_id": model, "language_code": "en"}).encode(),
+                                 json.dumps({"text": text, "model_id": model, "language_code": language(text)}).encode(),
                                  {"xi-api-key": key, "Content-Type": "application/json", "User-Agent": "speech-client"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
