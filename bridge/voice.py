@@ -243,8 +243,8 @@ class Voice:
             if not r:
                 return None
             rest = wake.called_softly(r["ways"], r["fit"], fold, sound)
-            if rest is not None or wake.called_softly(r["ways"], 0, fold, sound) is not None:
-                note("nghe lại ra tên,", "nhận" if rest is not None else "nhưng tiếng không đủ giống,", "điểm", r["fit"])
+            named = wake.called_softly(r["ways"], 0, fold, sound) is not None
+            note("nghe lại:", "nhận" if rest is not None else "ra tên nhưng tiếng không đủ giống" if named else "không ra tên", "- điểm", r["fit"])
             return rest
         except (RuntimeError, TimeoutError) as e:
             print("[gọi tên]", e, flush=True)
@@ -384,8 +384,9 @@ class Voice:
             note("cho máy ngủ")
             self.player.then, self.player.holding = lambda ids: power.sleep(), True  # đọc xong mới ngủ
             return True, *butler.same("Good night, sir.")
-        if not op:
-            return None
+        return self.screen(op) if op else None
+
+    def screen(self, op):
         note("màn hình, máy:", op)
         if op == "sleep":
             self.asking_sleep = time.time() + ANSWER_WAIT
@@ -629,6 +630,8 @@ class Voice:
             return False, *butler.UNREACHABLE
         if knob := knobs.order(text or ""):
             return self.adjust(*knob)
+        if op := power.order(text or ""):
+            return self.screen(op)
         if order := music.order(text or ""):
             return self.play(tick, *order)
         return (True, text, text) if text else None

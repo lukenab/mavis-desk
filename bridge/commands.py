@@ -27,8 +27,8 @@ PHRASES = {
         "next song": ["Next song"],
         "pause the music": ["Pause the music", "Stop the music"],
         "resume the music": ["Resume the music"],
-        "turn off the screen": ["Turn off the screen"],
-        "turn on the screen": ["Turn on the screen"],
+        "turn off the screen": ["Turn off the screen", "Sleep the screen"],
+        "turn on the screen": ["Turn on the screen", "On the screen", "Wake up the screen"],
         "": ["Don't turn off the AC", "Don't turn on the AC", "Turn off the light", "Turn on the light"],
     },
 }
