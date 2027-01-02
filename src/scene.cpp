@@ -73,7 +73,7 @@ void drawWaterSurface(LGFX_Sprite& g, const Theme& th, float t) {
   const uint16_t surfDim = th.neon ? rgb565(0, 80, 115) : rgb565(110, 195, 235);
   int prevY = 14;
   for (int x = 0; x < W; x++) {
-    const float wave = sinf(x * 0.06f + t * 2.4f) * 2.0f + sinf(x * 0.13f - t * 1.7f) * 1.0f;
+    const float wave = sinf(x * 0.06f + t * 1.2f) * 2.0f + sinf(x * 0.13f - t * 0.85f) * 1.0f;
     const int wy = 14 + (int)roundf(wave);
     g.drawPixel(x, wy, surfMain);
     g.drawPixel(x, wy + 1, surfDim);
@@ -91,7 +91,7 @@ void drawWeedList(LGFX_Sprite& g, const Theme& th, float t, bool backLayer) {
     const uint16_t col = backLayer ? th.weedDim : th.weed;
     float px = w.x, py = H - 14.0f;
     for (int i = 1; i <= SEG; i++) {
-      const float nx = w.x + sinf(t * 1.5f + w.phase + i * 0.6f) * (i * (backLayer ? 1.6f : 2.3f));
+      const float nx = w.x + sinf(t * 0.75f + w.phase + i * 0.6f) * (i * (backLayer ? 1.6f : 2.3f));
       const float ny = H - 14.0f - i * (w.height / SEG);
       if (th.neon && !backLayer) {
         g.drawLine((int)px - 1, (int)py, (int)nx - 1, (int)ny, th.weedDim);
