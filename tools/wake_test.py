@@ -2,6 +2,7 @@
 
 Chạy bằng .voice/env/Scripts/python.exe. Bản thu nằm ở .voice/wake (không vào git, không gửi đi đâu).
 --check: chỉ nghe thử 5 giây, không lưu gì.
+--mavis: chấm mẫu "Mavis" tại chỗ, 10 lần yên tĩnh rồi 10 lần có nhạc.
 """
 import json
 import sys
@@ -24,6 +25,11 @@ PARTS = [
     ("nhac-mavis", "MỞ một bài có lời, âm lượng như cậu hay nghe.", ["Mavis"] * 10 + ["Hey Mavis"] * 5),
     ("nhac-jarvis", "Vẫn để nhạc. Câu mượn để thử thư viện.", ["Hey Jarvis"] * 5),
     ("nhac-im", "Vẫn để nhạc. Lần này cậu IM LẶNG 30 giây.", [None] * 10),
+]
+
+TRY = [
+    ("thu-yen", "TẮT NHẠC. Thấy NÓI thì đọc rõ hai tiếng: MA - VIS (không có âm r).", ["Mavis (ma-vis)"] * 10),
+    ("thu-nhac", "MỞ một bài có lời, âm lượng như cậu hay nghe.", ["Mavis (ma-vis)"] * 10),
 ]
 
 
@@ -72,7 +78,9 @@ def main():
     from livekit.wakeword import WakeWordModel
 
     import mavis
-    model = WakeWordModel(models=[OUT / "hey_jarvis.onnx"])
+    own = "--mavis" in sys.argv
+    parts, title = (TRY, "Mavis") if own else (PARTS, "Jarvis")
+    model = WakeWordModel(models=[OUT / ("mavis.onnx" if own else "hey_jarvis.onnx")])
     resume = pause_bridge()
     board = None
     try:
@@ -86,24 +94,27 @@ def main():
             print(f"Nghe được {len(pcm) / RATE:.1f} giây, điểm cao nhất {best:.2f}")
             return
         result = {}
-        print("\nCó 6 phần, khoảng 5 phút. Trong lúc thử, Mavis tạm nghỉ. Bấm Ctrl+C để dừng.")
-        for n, (name, intro, lines) in enumerate(PARTS, 1):
-            input(f"\n=== Phần {n}/{len(PARTS)}: {intro}\n    Sẵn sàng thì bấm Enter: ")
+        print(f"\nCó {len(parts)} phần, khoảng {1 if own else 5} phút. Trong lúc thử, Mavis tạm nghỉ. Bấm Ctrl+C để dừng.")
+        for n, (name, intro, lines) in enumerate(parts, 1):
+            input(f"\n=== Phần {n}/{len(parts)}: {intro}\n    Sẵn sàng thì bấm Enter: ")
             model.reset()
             ear.catch_up()
             sound, rows = [], []
             for i, line in enumerate(lines, 1):
                 print(f"  [{i}/{len(lines)}] " + (f"NÓI: {line}" if line else "im lặng..."), end="", flush=True)
                 pcm, best = listen(ear, model, SLOT)
-                print(f"   {'(nghe ra Jarvis)' if best >= FIRE else ''}")
+                print(f"   {f'(nghe ra {title})' if best >= FIRE else ''} {best:.2f}")
                 rows.append(dict(say=line, start=sum(map(len, sound)), length=len(pcm), score=round(best, 3)))
                 sound.append(pcm)
             with wave.open(str(OUT / f"{name}.wav"), "wb") as w:
                 w.setparams((1, 2, RATE, 0, "NONE", ""))
                 w.writeframes(np.concatenate(sound).tobytes())
             result[name] = rows
-            (OUT / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+            (OUT / ("thu.json" if own else "result.json")).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
         hit = lambda k: f"{sum(r['score'] >= FIRE for r in result[k])}/{len(result[k])}"
+        if own:
+            print(f"\nMavis lúc yên tĩnh: {hit('thu-yen')}, lúc có nhạc: {hit('thu-nhac')}. Cậu tắt nhạc rồi quay lại báo tui nhé.")
+            return
         print(f"\nHey Jarvis lúc yên tĩnh: {hit('yen-jarvis')}, lúc có nhạc: {hit('nhac-jarvis')}")
         print(f"Nhận nhầm: câu khác {hit('yen-khac')}, chỉ có nhạc {hit('nhac-im')}, gọi Mavis {hit('yen-mavis')} và {hit('nhac-mavis')}")
         print("Xong. Cậu tắt nhạc rồi quay lại báo tui nhé.")
