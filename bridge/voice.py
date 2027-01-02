@@ -17,6 +17,7 @@ import butler
 import climate
 import eye
 import knobs
+import maths
 import mavis
 import memory
 import music
@@ -34,6 +35,7 @@ IDLE_LIMIT = 600   # giây không dùng thì đóng mô hình, trả bộ nhớ 
 PAUSE = 0.9        # giây im lặng sau câu nói thì coi như nói xong
 NO_SPEECH = 5      # giây không nghe thấy tiếng người thì thôi
 HINTS = {"vi": ["hạn mức", "phiên", "Mavis", "Claude"], "en": ["usage limit", "session", "Mavis", "Claude"]}
+SUM_KEEP = 120     # giây còn nhớ kết quả phép tính vừa rồi
 FOLLOW = 5         # giây sau câu trả lời mà cậu hỏi tiếp không cần gọi tên
 FOLLOW_MAX = 6     # số câu hỏi tiếp liền nhau, để tiếng TV không kéo Mavis nói mãi
 KEEP = {b"REFRESH", b"SNOOZE"}  # nút trên màn hình, vòng lặp chính xử lý sau câu nói
@@ -176,6 +178,7 @@ class Worker:
 class Voice:
     def __init__(self):
         self.worker, self.link, self.events = Worker(), None, set()
+        self.sum, self.sum_at = None, 0  # kết quả phép tính vừa rồi, để hỏi tiếp "chia cho 3"
         self.offered = False  # câu trả lời vừa rồi là câu hỏi, nên một chữ "có" cũng là lời đáp
         self.ear, self.quiet_at, self.brain = wake.Ear(self.worker), 0, brain.Brain()
         self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
@@ -343,6 +346,10 @@ class Voice:
             if "orgotten" in said:
                 self.brain.stop()  # Haiku đang mở cũng phải quên
             return True, said, said
+        if not self.asking and (sum_ := maths.understand(plain, self.sum if time.time() - self.sum_at < SUM_KEEP else None)):
+            done = self.calculate(sum_, plain)
+            self.memory.add(plain, done[1])
+            return done
         ways = heard, *also
         if not self.makes_sense(ways, current) and (command := self.match_command(tick, bool(also))):
             ways = command,
@@ -365,6 +372,12 @@ class Voice:
         if result and result[0] and not self.looked:  # chuyện trên màn hình thì không lưu lại
             self.memory.add(plain, result[1])
         return result
+
+    def calculate(self, sum_, question):
+        ok, shown, spoken, result = maths.reply(sum_, question)
+        if result:
+            self.sum, self.sum_at = result, time.time()
+        return ok, shown, spoken
 
     def makes_sense(self, ways, current):
         """Đã hiểu là một lệnh hoặc một câu hỏi Mavis tự trả lời được, khỏi cần so tiếng."""
@@ -666,6 +679,8 @@ class Voice:
             return self.cancelled(tick)
         try:
             records = self.memory.context(question)
+            if self.sum and time.time() - self.sum_at < SUM_KEEP:
+                records += f"\n- the calculation just before this gave {self.sum}"
             if self.nexus.connected and nexus.about(fold(question)):
                 self.nexus.fresh(cancelled)
                 records += "\nSCHEDULE\n" + nexus.records(self.nexus.tasks, datetime.now())
@@ -675,6 +690,8 @@ class Voice:
             return False, *butler.UNREACHABLE
         if (text or "").strip(" .") == "LOOK":
             return self.look(tick, question, False, usage) if named else None  # không gọi tên thì không chụp
+        if sum_ := maths.order(text or ""):
+            return self.calculate(sum_, question)
         if knob := knobs.order(text or ""):
             return self.adjust(*knob)
         if op := power.order(text or ""):

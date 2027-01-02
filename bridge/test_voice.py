@@ -440,6 +440,14 @@ class Calling(unittest.TestCase):
         for q in ("Thank you, Mavis.", "OK thanks", "That's all", "Thôi được rồi", "Cảm ơn các bạn"):
             self.assertTrue(voice.ends_talk(q), q)
 
+    def test_sums_are_worked_out_on_the_pc(self):
+        def say(text, **kw):
+            return self.hear([bytes(8000)], dict(speech=True, tail=.9), dict(text=text), dict(text=text), **kw)
+        _, sent = say("Mavis, 4729 nhân 863 bằng mấy?")
+        self.assertTrue("4.729 × 863 = 4.081.127" in sent and not self.brain.asked, sent)
+        _, sent = say("Mavis, lãi kép của tôi được bao nhiêu", haiku="CALC 50000000*1.06**5")
+        self.assertIn("= 66.911.278,88", sent)
+
     def test_screen_shows_listening_at_once(self):
         _, sent = self.hear([bytes(8000)] * 3, dict(speech=True, tail=.1), dict(speech=True, tail=.1), dict(speech=False, tail=0), follow=5)
         self.assertEqual(re.findall(r"NEXT\t(\d)", sent), ["1", "0"])  # tiếng động ngắn: hiện lại câu trả lời

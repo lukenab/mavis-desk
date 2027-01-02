@@ -79,6 +79,7 @@ class BrainTest(unittest.TestCase):
         self.assertTrue(brain.allowed(u(90, 95)) and brain.allowed(mock.Mock(value=None)) and brain.allowed(u(99, 5, 1)))
         self.assertFalse(brain.allowed(u(91, 5)) or brain.allowed(u(5, 96)))
         self.assertEqual(brain.tidy("Yes, *sir*.\n"), "Yes, sir.")
+        self.assertEqual(brain.tidy("CALC 50*1.06**5"), "CALC 50*1.06**5")
         self.assertEqual(brain.tidy("A first sentence that is long enough, sir. " + "word " * 30), "A first sentence that is long enough, sir.")
         self.assertLessEqual(len(brain.tidy("word " * 60)), brain.LONGEST)
 

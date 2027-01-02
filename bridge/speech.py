@@ -49,7 +49,7 @@ def load_key(file=None):
 
 def language(text):
     """"vi" nếu câu viết bằng tiếng Việt. Câu tiếng Anh có nhắc một tên Việt vẫn là "en"."""
-    words = re.findall(r"\w+", unicodedata.normalize("NFC", text.lower()))
+    words = re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", text.lower()))
     marked = sum(any(c in "ăâđêôơư" or c in "àáãèéìíòóõùúýĩũ" or "ạ" <= c <= "ỹ" for c in w) for w in words)
     return "vi" if marked * 5 >= len(words) * 2 and marked and "sir" not in words else "en"
 
