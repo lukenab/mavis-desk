@@ -75,7 +75,7 @@ python bridge/mavis.py
 pwsh -NoProfile -File tools/install-autostart.ps1
 ```
 
-This adds a `MAVIS` shortcut to your Startup folder and starts the bridge hidden. Delete the shortcut (`Win+R`, `shell:startup`) to turn it off. The log is `bridge/mavis.log`.
+This adds a `MAVIS` shortcut to your Startup folder and starts the bridge hidden. Delete the shortcut (`Win+R`, `shell:startup`) to turn it off. The log is `bridge/mavis.log`. Mavis greets you once when you sign in or wake the laptop; during quiet hours the greeting is only shown.
 
 ### Wi-Fi (optional)
 

@@ -786,13 +786,27 @@ class Voice:
             return self.play(tick, *order)
         return (True, brain.tidy(text), text) if text else None
 
-    def reply(self, board, tick, heard, result):
+    def hello(self, board, tick, back):
+        """Laptop vừa bật: chào một câu. False nếu board đang bận, gọi lại sau."""
+        text = butler.hello(time.localtime().tm_hour, back)
+        try:
+            if not self.call(board, 1):
+                return False
+            note("laptop vừa", "thức dậy," if back else "bật,", "chào cậu")
+            self.reply(board, tick, "", (True, text, text), speech.LINES)
+        except TimeoutError as e:
+            print("[chào]", e, flush=True)
+            return False
+        self.ear.rest()
+        return True
+
+    def reply(self, board, tick, heard, result, folder=None):
         """Hiện chữ rồi đọc."""
         ok, text, spoken = result
         self.quiet_at, self.offered = 0, spoken.endswith("?")
         board.write(mavis.encode("V", int(ok), mavis.clean(heard, 60), mavis.clean(text, 150)).encode("utf-8"))
         try:
-            self.speak(board, tick, spoken)
+            self.speak(board, tick, spoken, folder)
         except (RuntimeError, TimeoutError) as e:  # chữ đã hiện, thiếu tiếng cũng không sao
             print("[đọc]", e, flush=True)
         self.follow = max(time.time(), self.quiet_at) + FOLLOW if ok and self.extra < FOLLOW_MAX else 0

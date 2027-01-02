@@ -155,6 +155,12 @@ def clock(time_too, date_too, days=0, now=None):
     return f"It's {now:%H:%M}{end}", f"It's {spoken}{end}"
 
 
+def hello(hour, back=False):
+    """Câu chào khi laptop vừa bật (back: vừa thức dậy). Mỗi buổi một câu cố định, tạo tiếng một lần rồi dùng lại."""
+    part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
+    return f"Good {part}, sir. " + ("Welcome back." if back else "Mavis is online and at your service.")
+
+
 def greet(hour):
     """Khi cậu chỉ gọi tên. Ít câu, để tiếng đã tạo được dùng lại, đáp ngay."""
     part = "morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"

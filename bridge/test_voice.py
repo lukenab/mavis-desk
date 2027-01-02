@@ -482,5 +482,21 @@ class Calling(unittest.TestCase):
         self.assertEqual(v.ear.buf, b"")  # board tắt nghe: bỏ tiếng đang giữ
 
 
+
+class Hello(unittest.TestCase):
+    def test_hello(self):
+        for hour, part in ((5, "morning"), (12, "afternoon"), (18, "evening"), (2, "evening")):
+            self.assertTrue(voice.butler.hello(hour).startswith(f"Good {part}, sir."))
+        self.assertIn("Welcome back", voice.butler.hello(9, True))
+        v, board = voice.Voice(), mock.Mock()
+        with mock.patch.object(v, "call", side_effect=[False, TimeoutError, True]), mock.patch.object(v, "speak") as speak:
+            self.assertFalse(v.hello(board, None, False))
+            self.assertFalse(v.hello(board, None, False))
+            speak.assert_not_called()
+            self.assertTrue(v.hello(board, None, False))
+        self.assertEqual(speak.call_args[0][3], voice.speech.LINES)
+        self.assertIn(b"at your service", board.write.call_args[0][0])
+
+
 if __name__ == "__main__":
     unittest.main()

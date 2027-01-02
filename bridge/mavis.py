@@ -35,6 +35,8 @@ MAX_AGENTS = 3      # số trợ lý phụ hiện chi tiết cho mỗi phiên
 AGENT_SILENT = 600  # giây; trợ lý phụ im lâu hơn thế coi như đã dừng (bị tắt ngang)
 TAIL_BYTES = 8 * 1024 * 1024  # đủ dài để còn thấy danh sách bước của việc đang làm
 BOARD_SILENT = 6    # giây; board trả lời LANG mỗi giây, im lâu hơn thế là cổng USB bị kẹt một chiều, phải mở lại
+HELLO_WITHIN = 600  # giây; quá chừng này sau khi bật laptop thì thôi, không chào nữa
+SLEPT = 600         # giây; vòng lặp đứng lâu hơn thế là laptop vừa ngủ dậy
 MIN_BUSY_FOR_DONE = 10  # giây; việc ngắn hơn thì không cần báo xong
 WINDOWS = {"five": 5 * 3600, "week": 7 * 86400}  # độ dài mỗi chu kỳ hạn mức, giây
 COMMAND_LIMIT = 600   # giây; lệnh nền chạy lâu hơn thế mà không in gì mới thì coi như dịch vụ, không phải việc đang dở
@@ -609,6 +611,35 @@ def find_board(port=None):
     return None
 
 
+def logged_in():
+    """Lúc đăng nhập Windows. Không dùng giờ khởi động máy, vì Fast Startup giữ nguyên mốc cũ sau khi tắt máy."""
+    starts, me = [], psutil.Process().username()
+    for p in psutil.process_iter(["name"]):
+        try:
+            if (p.info["name"] or "").lower() == "explorer.exe" and p.username() == me:
+                starts.append(p.create_time())
+        except psutil.Error:
+            pass
+    return min(starts, default=0)
+
+
+class Arrival:
+    """Laptop vừa bật hoặc vừa thức dậy thì nhớ để chào một lần, lúc màn hình đã nối. Khởi động lại cầu nối thì không chào."""
+
+    def __init__(self, login, now):
+        self.at, self.back, self.seen = (now if now - login < HELLO_WITHIN else 0), False, now
+
+    def look(self, now):
+        """Gọi mỗi vòng lặp. Cách lần trước quá lâu nghĩa là máy đã ngủ. True: cần chào."""
+        if now - self.seen > SLEPT:
+            self.at, self.back = now, True
+        self.seen = now
+        return bool(self.at) and now - self.at < HELLO_WITHIN
+
+    def done(self):
+        self.at = 0
+
+
 def single_instance():
     """Giữ khóa tới khi thoát, để hai cầu nối không tranh cổng USB. None = đã có bản khác chạy."""
     import msvcrt
@@ -660,8 +691,9 @@ def main():
     def air():
         return getattr(board, "wireless", False)
 
-    items = []
+    items, arrival = [], Arrival(logged_in(), time.time())
     while True:
+        greeting = arrival.look(time.time())
         items = sessions.read()
         notes += notifier.sessions(items)
         voice.done += notifier.done
@@ -686,6 +718,8 @@ def main():
             news = "".join(notice(n, n[1] == JOB_DONE and voice.can_announce) for n in notes)
             board.write((frame(items, usage) + plan(voice.nexus) + news + "LANG\n").encode("utf-8"))
             notes = []
+            if greeting and voice.hello(board, tick, arrival.back):
+                arrival.done()
             voice.worker.reap()
             voice.brain.reap()
             voice.memory.tidy()

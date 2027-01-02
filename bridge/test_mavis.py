@@ -268,6 +268,31 @@ class FakeBoard:
         raise Stop
 
 
+class ArrivalTest(unittest.TestCase):
+    def test_greets_once_after_logging_in(self):
+        a = cd.Arrival(1000, 1030)
+        self.assertTrue(a.look(1031))
+        self.assertTrue(a.look(1040))  # màn hình chưa nối thì còn chờ
+        self.assertFalse(a.back)
+        a.done()
+        self.assertFalse(a.look(1041))
+
+    def test_restarting_the_bridge_is_silent(self):
+        self.assertFalse(cd.Arrival(1000, 9000).look(9001))
+
+    def test_gives_up_when_the_board_comes_late(self):
+        a = cd.Arrival(1000, 1030)
+        for now in range(1031, 1700):
+            a.look(now)
+        self.assertFalse(a.look(1700))
+
+    def test_waking_up_greets_again(self):
+        a = cd.Arrival(1000, 9000)
+        self.assertFalse(a.look(9060))  # bận nói chuyện một phút không phải là ngủ
+        self.assertTrue(a.look(20000))
+        self.assertTrue(a.back)
+
+
 class Loop(unittest.TestCase):
     def test_main_loop(self):
         board, asked = FakeBoard(), []
@@ -278,6 +303,7 @@ class Loop(unittest.TestCase):
                 mock.patch.object(cd.UsagePoller, "start", lambda u: setattr(u, "value", usage) or setattr(u, "fetched", 1)), \
                 mock.patch.object(cd.UsagePoller, "refresh", lambda u: asked.append(1)), \
                 mock.patch.object(cd, "single_instance", return_value=True), \
+                mock.patch.object(cd, "logged_in", return_value=0), \
                 mock.patch("voice.MODEL", mock.Mock(exists=lambda: False)), \
                 mock.patch("sys.argv", ["x"]):
             self.assertRaises(Stop, cd.main)
@@ -302,6 +328,7 @@ class Loop(unittest.TestCase):
                 mock.patch.object(cd.Sessions, "read", return_value=[]), \
                 mock.patch.object(cd.UsagePoller, "start"), \
                 mock.patch.object(cd, "single_instance", return_value=True), \
+                mock.patch.object(cd, "logged_in", return_value=0), \
                 mock.patch("voice.MODEL", mock.Mock(exists=lambda: False)), \
                 mock.patch("sys.argv", ["x"]):
             self.assertRaises(Stop, cd.main)
