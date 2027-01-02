@@ -5,23 +5,21 @@
 
 #include "particles.h"
 
-// Cá bơi chậm rãi: giữ hướng lâu, quay đầu bằng cách xoay thân từ từ chứ không lật ngay, để nhìn lâu không chóng mặt
+// Cá giữ hướng lâu, mỗi con một nhịp, để nhìn lâu không chóng mặt. Đổi hướng thì chậm lại rồi lật mặt ngay
 namespace fish {
 namespace {
 
 constexpr int count = 5;  // mỗi con một màu
 constexpr float MARGIN_X = 24, MIN_Y = 30, WALL = 46;  // tới gần thành hồ chừng này thì quay lại
-constexpr float TURN_S = 0.8f;                         // giây để quay đầu xong
 constexpr float CRUISE_MIN = 24, CRUISE_MAX = 36, CHASE = 75, FLEE = 110;  // điểm ảnh mỗi giây
 constexpr float FEAR_S = 1.6f;                         // giật mình dịu dần trong chừng này giây
 constexpr float REACH = 14;                            // từ giữa thân tới miệng
 
 struct Fish {
   float x, y;
-  float v, vy;           // tốc độ dọc theo thân (âm là lùi nhẹ) và tốc độ lên xuống
+  float vx, vy;
   float cruise, glide;   // nhịp bơi riêng của từng con, lúc nhanh lúc chậm
-  float want, yaw;       // hướng muốn quay tới và hướng hiện tại, -1 trái .. 1 phải
-  float k;               // sin của yaw: bề rộng và chiều của thân khi nhìn ngang
+  float want, face;      // hướng muốn bơi tới và hướng đang quay mặt: -1 trái, 1 phải
   float tilt;            // độ dốc của thân khi bơi lên xuống
   float ty, decideIn;    // độ sâu muốn tới, giây đến lần đổi ý
   float fear;            // 1 -> 0 sau khi bị chạm giật mình
@@ -76,10 +74,10 @@ void drawOne(LGFX_Sprite& g, const Fish& f, const Theme& th) {
   uint16_t c = th.fish[f.colorIdx % 5];
   if (f.backLayer) c = dim565(c, 165);
   const float s = f.size * (1.0f + 0.18f * f.fedPulse);
-  const float d = f.k >= 0 ? 1 : -1, wide = max(0.24f, fabsf(f.k));  // đang quay đầu thì thân hẹp lại
+  const float d = f.face;
   const int cx = (int)f.x, cy = (int)f.y;
-  const float L = 28.0f * s * wide, Hh = 13.0f * s, slope = f.tilt * d;
-  const int rx = max(3, (int)(L * 0.5f)), ry = (int)(Hh * 0.5f);
+  const float L = 28.0f * s, Hh = 13.0f * s, slope = f.tilt * d;
+  const int rx = (int)(L * 0.5f), ry = (int)(Hh * 0.5f);
   const uint16_t fill = dim565(c, th.neon ? 38 : (f.backLayer ? 150 : 200));
   const float wag = sinf(f.tailPhase) * 3.2f * s;
   auto along = [&](float part) { return (int)(cx - d * L * part); };  // vị trí dọc thân, số âm là phía đầu
@@ -105,7 +103,7 @@ void drawOne(LGFX_Sprite& g, const Fish& f, const Theme& th) {
   fin(0.04f, ry, 0.18f, ry + Hh * 0.25f);
 
   // miệng há khi chuẩn bị đớp mồi
-  if (f.mouthOpen && wide > 0.6f) {
+  if (f.mouthOpen) {
     const int mx = (int)(cx + d * rx), my = level(mx);
     g.fillTriangle(mx, my - 2, mx, my + 3, (int)(mx - d * 5.0f * s), my + 1, th.bgBottom);
     g.drawLine(mx, my - 2, (int)(mx - d * 4.5f * s), my + 1, c);
@@ -125,7 +123,7 @@ void swim(Fish& f, float dt) {
   f.fear = max(0.0f, f.fear - dt / FEAR_S);
   f.mouthOpen = false;
 
-  const bool settled = fabsf(f.yaw - f.want) < 0.01f;
+  const bool settled = f.face == f.want;
   const int food = f.fear <= 0 ? particles::nearestFood(f.x, f.y) : -1;
   const float reach = REACH * f.size;
   float fx = 0, fy = 0;
@@ -157,18 +155,16 @@ void swim(Fish& f, float dt) {
   }
   if (f.backLayer) goal *= 0.85f;
   const float blend = min(1.0f, dt * ease);
-  f.v += (goal - f.v) * blend;
+  f.vx += (goal * f.want - f.vx) * blend;
   f.vy += (rise - f.vy) * blend;
 
-  const float step = dt * 2 / (f.fear > 0.3f ? TURN_S * 0.6f : TURN_S);
-  f.yaw += clampf(f.want - f.yaw, -step, step);
-  f.k = sinf(f.yaw * (float)HALF_PI);
-  f.x = clampf(f.x + f.v * f.k * dt, MARGIN_X, W - MARGIN_X);  // đang quay thì tự chậm lại
+  if (f.vx * f.want > 3) f.face = f.want;  // chậm hẳn rồi bơi về hướng mới thì mới lật; lùi nhẹ thì không
+  f.x = clampf(f.x + f.vx * dt, MARGIN_X, W - MARGIN_X);
   f.y = clampf(f.y + f.vy * dt + sinf(f.bobPhase) * 2 * dt, MIN_Y, H - MIN_Y);
-  f.tilt += (clampf(f.vy / (fabsf(f.v) + 18), -0.35f, 0.35f) - f.tilt) * min(1.0f, dt * 3);
-  f.tailPhase += dt * (3.2f + fabsf(f.v) * 0.09f + (settled ? 0 : 2.5f));
+  f.tilt += (clampf(f.vy / (fabsf(f.vx) + 18), -0.35f, 0.35f) - f.tilt) * min(1.0f, dt * 3);
+  f.tailPhase += dt * (3.2f + fabsf(f.vx) * 0.09f);
 
-  const float mouthX = f.x + f.k * reach;
+  const float mouthX = f.x + f.face * reach;
   if (food >= 0) {
     const float mx = fx - mouthX, my = fy - f.y, d2 = mx * mx + my * my;
     f.mouthOpen = d2 < (28 * f.size) * (28 * f.size);
@@ -199,8 +195,9 @@ void init(int w, int h) {
     f = Fish{};
     f.x = frand(MARGIN_X, W - MARGIN_X);
     f.y = frand(MIN_Y, H - 50.0f);
-    f.want = f.yaw = f.k = random(0, 2) ? 1 : -1;
-    f.cruise = f.v = frand(CRUISE_MIN, CRUISE_MAX);
+    f.want = f.face = random(0, 2) ? 1 : -1;
+    f.cruise = frand(CRUISE_MIN, CRUISE_MAX);
+    f.vx = f.cruise * f.face;
     f.glide = frand(0, 6.28f);
     f.backLayer = i % 2 == 1;
     f.size = f.backLayer ? frand(0.75f, 0.95f) : frand(1.0f, 1.3f);
