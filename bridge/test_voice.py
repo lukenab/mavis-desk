@@ -52,6 +52,13 @@ class Answers(unittest.TestCase):
         none = type("U", (), {"value": None, "fetched": 0})
         self.assertIn("No figures", self.ask("còn bao nhiêu hạn mức", u=none)[1])
 
+    def test_talk_about_yourself_is_not_a_work_question(self):
+        for q in ("Hôm nay tôi buồn, bạn có giúp gì cho tôi được không?", "Kể cho tôi nghe một câu chuyện cười",
+                  "Tôi cần cậu giúp một chuyện", "I need my coffee", "20 phần trăm của 50 là bao nhiêu"):
+            self.assertFalse(self.ask(q)[0], q)
+        for q in ("Phiên nào đang cần tôi", "Có gì đang chờ tôi không", "Có gì chờ tôi duyệt không", "Does anything need me?"):
+            self.assertIn("EXE201 is awaiting", self.ask(q)[1], q)
+
     def test_session_even_when_misheard(self):
         for q in ("Nexus đang làm gì", "Nê Sớt đang làm gì?", "Nesos sao rồi", "nê xớt tới đâu rồi"):
             self.assertEqual(self.ask(q)[1], "Nexus is running its tests, sir. Step 4 of 6.", q)
@@ -368,11 +375,11 @@ class Calling(unittest.TestCase):
                             ("Mình đi ăn", None), ("Máy tính chậm quá", None), ("Mắc quá", None), ("Mavis", ""), ("", None)):
             self.assertEqual(wake.called(heard, voice.fold, voice.sound), rest, heard)
 
-    def hear(self, said, *replies, polls=12, follow=0.0, extra=0, haiku="Canberra, sir.", **board):
+    def hear(self, said, *replies, polls=12, follow=0.0, extra=0, haiku="Canberra, sir.", offered=False, **board):
         v, board = voice.Voice(), FakeBoard(0, **(board or dict(muted=True)))
         v.worker = v.ear.worker = FakeWorker(*replies)
         v.brain = self.brain = FakeBrain(haiku)
-        v.follow, v.extra = time.time() + follow, extra
+        v.follow, v.extra, v.offered = time.time() + follow, extra, offered
         board.said = said
         v.attach(board)
         with mock.patch.object(voice, "PYTHON", mock.Mock(exists=lambda: True)), \
@@ -424,6 +431,8 @@ class Calling(unittest.TestCase):
             self.assertLess(v.follow, time.time())
         v, sent = say("Ừ.", follow=5)
         self.assertTrue("CALL" not in sent and v.follow > time.time() + 4)
+        v, sent = say("Có.", follow=5, offered=True)  # Mavis vừa hỏi "mở nhạc nhé?"
+        self.assertTrue("V\t1\tCó." in sent and not self.brain.named)
         v, sent = say("Tell me more please", follow=5, extra=voice.FOLLOW_MAX - 1)
         self.assertTrue("V\t1" in sent and v.follow == 0)  # đủ số câu, phải gọi tên lại
         for q in ("Thanks for what?", "How good is it?", "OK, what about France?", "Còn nước Pháp thì sao"):

@@ -104,7 +104,7 @@ def answer(heard, items, usage):
                fold(heard))
     if not q:
         return False, *butler.SILENCE
-    if re.search(r"\b(han|hang|hanh|hen|hanh) muc\b|\busage\b|\bgioi han\b|\blam moi\b|\bdu dung\b|\bphan tram\b"
+    if re.search(r"\b(han|hang|hanh|hen|hanh) muc\b|\busage\b|\bgioi han\b|\blam moi\b|\bdu dung\b|\bphan tram\b(?! cua \d)"
                  r"|\bkhung (5|nam)\b"
                  r"|\b(limits?|quota|allowance)\b|\bhow much\b.*\b(left|remain\w*)\b|\bwhen\b.*\bresets?\b", q):
         return True, *butler.usage(q, usage)
@@ -114,8 +114,10 @@ def answer(heard, items, usage):
                      r"|doing|status|progress|working on|going|how far|how long|how s|how is|what s|what is|done|finished)\b", q)
     if asks and (s := find_session(q, items)):
         return True, *butler.session(s)
-    if re.search(r"\b(can|cho) (tui|toi|minh|cau|duyet)\b"
-                 r"|\b(needs?|requires?|wants?|waiting (for|on)) (me|my)\b|\bneeds? (approval|attention)\b", q):
+    # "chờ tôi" phải còn dấu: bỏ dấu thì "giúp gì cho tôi" cũng thành "cho toi"
+    if re.search(r"\bcan (tui|toi|minh|duyet)\b|\bcho ((tui|toi|minh) )?duyet\b"
+                 r"|(?<!\bi )\b(needs?|requires?|wants?|waiting (for|on)) (me|my)\b|\bneeds? (approval|attention)\b", q) \
+            or re.search(r"\bchờ (tui|tôi|mình)\b", unicodedata.normalize("NFC", heard.lower())):
         return True, *butler.sessions(items, True)
     if re.search(r"\bphien\b|\bclaude\b.*\blam\b", q) and (asks or re.search(r"\b(may|bao nhieu|nao)\b", q)) \
             or re.search(r"\bsessions?\b", q) and re.search(r"\b(how many|which|what|any|running|active|list)\b", q) \
@@ -174,6 +176,7 @@ class Worker:
 class Voice:
     def __init__(self):
         self.worker, self.link, self.events = Worker(), None, set()
+        self.offered = False  # câu trả lời vừa rồi là câu hỏi, nên một chữ "có" cũng là lời đáp
         self.ear, self.quiet_at, self.brain = wake.Ear(self.worker), 0, brain.Brain()
         self.follow, self.extra = 0, 0  # hỏi tiếp được tới lúc nào, đã hỏi tiếp mấy câu
         self.memory = memory.Memory(fold)
@@ -283,7 +286,7 @@ class Voice:
 
     def follow_up(self, board, tick, heard, current):
         """Câu nói ngay sau câu trả lời, không gọi tên. Không chắc là nói với Mavis thì im lặng bỏ qua, màn hình giữ nguyên."""
-        if len(heard.split()) < 2 and not self.asking and not self.asking_ac and not self.asking_song and not self.asking_sleep and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
+        if len(heard.split()) < 2 and not self.offered and not self.asking and not self.asking_ac and not self.asking_song and not self.asking_sleep and not knobs.understand(heard, fold):  # "ừ", tiếng động: vẫn chờ câu hỏi tiếp
             return
         self.follow = 0
         if ends_talk(heard):
@@ -652,7 +655,7 @@ class Voice:
 
     def think(self, tick, question, usage, refusal, named=True):
         """Câu Mavis không tự trả lời được thì hỏi Haiku. None nếu cậu hủy."""
-        if len(question.split()) < 2:  # một chữ lẻ thường là nghe nhầm tiếng động
+        if len(question.split()) < 2 and (named or not self.offered):  # một chữ lẻ thường là nghe nhầm tiếng động
             return refusal
         if not brain.allowed(usage):
             at = datetime.fromtimestamp(brain.back_at(usage))
@@ -683,7 +686,7 @@ class Voice:
     def reply(self, board, tick, heard, result):
         """Hiện chữ rồi đọc."""
         ok, text, spoken = result
-        self.quiet_at = 0
+        self.quiet_at, self.offered = 0, text.endswith("?")
         board.write(mavis.encode("V", int(ok), mavis.clean(heard, 60), mavis.clean(text, 150)).encode("utf-8"))
         try:
             self.speak(board, tick, spoken)
